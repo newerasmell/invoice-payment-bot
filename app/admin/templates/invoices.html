@@ -2,7 +2,7 @@
 {% set section = "invoices" %}
 {% block title %}Invoices{% endblock %}
 {% block content %}
-<h1>Invoices</h1>
+<div class="panel-head"><h1 style="margin:0">Invoices</h1><a class="btn secondary small" href="/admin/invoices/import">Import past invoices</a></div>
 <p class="sub">Created and approved in Telegram. Client links open the issued PDF without a login.</p>
 <div class="panel">
   {% if rows %}
@@ -19,6 +19,7 @@
       <td class="actions" style="justify-content:flex-end">
         <a class="btn secondary small" href="/admin/invoices/{{ inv.id }}/pdf" target="_blank">PDF</a>
         {% set url = link(inv) %}{% if url %}<button type="button" class="btn secondary small copy-link" data-url="{{ url }}">Copy client link</button>{% endif %}
+        <a class="btn danger small" href="/admin/invoices/{{ inv.id }}/delete">Delete</a>
       </td>
     </tr>
     {% endfor %}

@@ -541,3 +541,8 @@ def _strip_fences(raw: str) -> str:
         s = s.split("\n", 1)[1] if "\n" in s else ""
         s = s.rsplit("```", 1)[0]
     return s.strip()
+
+
+def make_parser(settings) -> InvoiceParser:  # noqa: ANN001
+    key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
+    return InvoiceParser(key, settings.claude_model)

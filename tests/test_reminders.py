@@ -107,3 +107,54 @@ async def test_send_to_users_of_the_company(harness: BotHarness, db, settings) -
     await send(harness.bot, db, reminders)
     sent = [c for c in harness.calls_since(before) if isinstance(c, SendMessage)]
     assert sorted(c.chat_id for c in sent) == [1001, 2006]
+
+
+async def test_many_overdue_become_one_summary(harness: BotHarness, db, settings) -> None:
+    today = date.today()
+    for i in range(5):
+        await _invoice(
+            db, InvoiceStatus.SENT, today - timedelta(days=10 + i), number=f"00000001{i}"
+        )
+    async with db.session() as s:
+        reminders = await collect(s, settings)
+        await s.commit()
+    assert len([r for r in reminders if r.kind == "invoice_overdue"]) == 5
+    before = len(harness.session.requests)
+    await send(harness.bot, db, reminders, settings)
+    sent = [c.text for c in harness.calls_since(before) if isinstance(c, SendMessage)]
+    assert len(sent) == 1 and "5 invoices are overdue" in sent[0]
+    assert "500.00 EUR" in sent[0] and "the oldest is 14 days late" in sent[0]
+
+
+async def test_unlinked_payments_are_chased_daily(db, bank, settings) -> None:
+    from app.bank.base import TransferDirection as TD
+    from app.db.models import BankTransfer
+    from app.payments import sync as psync
+
+    t = await bank.simulate(
+        direction=TD.INCOMING,
+        account="41411111111",
+        account_holder="Company X Ltd",
+        amount=Decimal("77"),
+        currency="EUR",
+        counterparty_name="Somebody",
+        reference="?",
+    )
+    await psync.sync_one(db, bank, t.external_id, settings)
+    async with db.session() as s:
+        assert [r for r in await collect(s, settings) if r.kind == "payments_unlinked"] == []
+    later = datetime.now(UTC) + timedelta(hours=25)
+    async with db.session() as s:
+        [r] = [r for r in await collect(s, settings, later) if r.kind == "payments_unlinked"]
+        await s.commit()
+    assert "1 received payment(s) are not tied" in r.text and "77.00 EUR" in r.text
+    async with db.session() as s:  # once a day
+        assert [r for r in await collect(s, settings, later) if r.kind == "payments_unlinked"] == []
+        bt = await s.scalar(select(BankTransfer))
+        await psync.dismiss_transfer(s, bt, "admin:web")
+        await s.commit()
+    async with db.session() as s:  # dismissed: never chased again
+        much_later = later + timedelta(days=3)
+        assert [
+            r for r in await collect(s, settings, much_later) if r.kind == "payments_unlinked"
+        ] == []

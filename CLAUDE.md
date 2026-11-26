@@ -330,6 +330,23 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   payment"; the result is a PROPOSED instruction via `instructions.create_from_document`
   (unverified email → IBAN warning in the note). Tests run against `tests/fake_imap.py`.
 
+## 10b13. Deleting, importing past invoices, reconciliation (2026-11-26)
+- `invoices/cleanup.py`: `delete_invoice` (typed confirmation in the admin) unlinks
+  PaymentMatch (method "unlinked …"), requests, rule runs and instructions, removes lines,
+  deliveries and the PDF, restores the original when a credit note is deleted, refuses while a
+  credit note exists, and steps `invoice_next_number` back only for the latest number.
+  `clear_company` (Danger zone) deletes all of a company's invoices and sets the next number.
+- `invoices/importer.py` + `InvoiceImport` (Admin → Invoices → Import, background reading via
+  `app.state.parser`; Telegram document menu "import", approvers only): SENT invoice,
+  `source=import`, one line "As per the original invoice" with the printed total and VAT 0 (the
+  original PDF is the legal document; photos are converted to a one-page PDF), client found by
+  EIK/name or created, numbering moved past the highest imported number of the series.
+- `payments/reconcile.auto_reconcile` links only certain matches (invoice number in the reason,
+  amount ≤ remainder); run after imports and after `load_history`. `sync.dismiss_transfer`
+  ("not an invoice" in Finance). Reminders: > 3 overdue invoices of one company → one summary;
+  unlinked receipts older than a day → one nudge per company per day (AuditLog
+  `chase.unlinked`, stamped with the run time).
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set section = "invoices" %}
+{% block title %}Delete {{ what }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/invoices">Invoices</a> /</div>
+<h1>Delete {{ what }}</h1>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<div class="panel">
+  <table class="kv">
+    <tr><th>Issuer → client</th><td><span class="badge">{{ issuer.code }}</span> → {{ client.name }}</td></tr>
+    <tr><th>Total</th><td>{{ "{:,.2f}".format(inv.amount_gross) }} {{ inv.currency }}</td></tr>
+    <tr><th>Status</th><td>{{ inv.status.value }}{% if inv.paid %} · paid {{ "{:,.2f}".format(inv.paid) }}{% endif %}</td></tr>
+    {% if inv.issue_date %}<tr><th>Issued</th><td>{{ inv.issue_date.strftime("%d.%m.%Y") }}</td></tr>{% endif %}
+  </table>
+  <ul class="small" style="margin:14px 0">
+    <li>The invoice, its PDF and client link are removed; this cannot be undone (the audit log keeps a record).</li>
+    {% if payments %}<li>{{ payments }} payment{{ 's' if payments != 1 }} tied to it become unlinked again and show up in Finance → Suggestions.</li>{% endif %}
+    {% if latest %}<li>It has the latest number of {{ issuer.code }}, so the next invoice gets this number again.</li>
+    {% elif inv.number %}<li>It is not the latest number of {{ issuer.code }}, so the series will have a gap at {{ inv.number }}.</li>{% endif %}
+    {% if inv.kind == "credit_note" %}<li>The invoice it credited becomes open again.</li>{% endif %}
+  </ul>
+  <form method="post" action="/admin/invoices/{{ inv.id }}/delete" class="actions">
+    {{ csrf_input(csrf) }}
+    <label class="small" for="c">Type <b>{{ token }}</b> to confirm</label>
+    <input id="c" type="text" name="confirm" autocomplete="off" style="width:200px" autofocus>
+    <button class="btn danger" type="submit">Delete</button>
+    <a class="btn secondary" href="/admin/invoices">Cancel</a>
+  </form>
+</div>
+{% endblock %}

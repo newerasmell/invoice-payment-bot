@@ -111,3 +111,29 @@ td.ref { max-width: 260px; word-break: break-word; }
 .tip { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
 .tip:first-of-type { border-top: 0; }
 .tip form { flex-shrink: 0; }
+.danger-zone { border-color: #fecdca; }
+table.kv th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 18px 4px 0; vertical-align: top; }
+table.kv td { padding: 4px 0; }
+.table-scroll { overflow-x: auto; }
+table.import input[type=text] { padding: 5px 7px; font-size: 13px; }
+table.import td { vertical-align: top; }
+tr.muted td { color: var(--muted); }
+table.import tr.warn-row td { border-top: 0; padding-top: 0; }
+.imp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin: 8px 0 12px; }
+.imp-cards { display: grid; gap: 12px; margin-bottom: 12px; }
+.imp-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; }
+.imp-card.is-warn { border-color: #fedf89; box-shadow: inset 3px 0 0 #f79009; }
+.imp-card.is-off { opacity: .75; }
+.imp-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.imp-pick { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.imp-pick input { width: 18px; height: 18px; }
+.imp-title { font-weight: 700; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+.imp-spacer { flex: 1; }
+.imp-discard { color: var(--danger); }
+.imp-warn { margin: 10px 0 0; padding: 8px 12px 8px 28px; background: #fffaeb; border-radius: 6px; color: #b54708; font-size: 13px; }
+.imp-warn li.err { color: var(--danger); }
+.imp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; margin-top: 12px; }
+.imp-grid .imp-wide { grid-column: span 2; }
+.imp-money { display: flex; gap: 6px; } .imp-money input:first-child { text-align: right; flex: 1; min-width: 0; } .imp-money .cur-in { width: 64px; text-transform: uppercase; }
+@media (max-width: 900px) { .imp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .imp-head { flex-direction: column; align-items: stretch; } }
+@media (max-width: 520px) { .imp-grid { grid-template-columns: 1fr; } .imp-grid .imp-wide { grid-column: auto; } }

@@ -162,6 +162,9 @@
         {% elif r.link == "review" %}<span class="badge warn">waiting for a decision</span>
         {% elif r.link == "pending" %}<span class="badge grey">{{ r.label }}</span>
         {% else %}<span class="badge grey">unmatched</span>{% endif %}
+        {% if r.link in ("review", "unmatched") and r.bt.direction.value == "incoming" %}
+        <form method="post" action="/admin/finance/dismiss" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="transfer" value="{{ r.bt.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="linkbtn small" type="submit" title="Fees, settlements, own transfers: stop suggesting and chasing it">not an invoice</button></form>
+        {% endif %}
       </td>
     </tr>
     {% endfor %}
@@ -179,7 +182,7 @@
   {% else %}
     {% if history.finished %}
       {% if history.error %}<div class="alert">Loading failed: {{ history.error }}</div>
-      {% else %}<div class="flash">Loaded since {{ history.since.strftime("%d.%m.%Y") }}: {{ history.seen }} transfers, {{ history.added }} new.</div>{% endif %}
+      {% else %}<div class="flash">Loaded since {{ history.since.strftime("%d.%m.%Y") }}: {{ history.seen }} transfers, {{ history.added }} new{% if history.reconciled %}, {{ history.reconciled }} matched to invoices by their number{% endif %}.</div>{% endif %}
     {% endif %}
     <form method="post" action="/admin/finance/history" class="actions">
       {{ csrf_input(csrf) }}

@@ -391,6 +391,13 @@ BTN_DOC_INVOICE = "📄 Issue a similar invoice"
 BTN_DOC_CLIENT = "👤 Save as client"
 BTN_DOC_COMPANY = "🏢 Create/update our company"
 BTN_DOC_PAY = "💳 Invoice to pay"
+BTN_DOC_IMPORT = "📥 Our past invoice (import)"
+BTN_IMPORT_CONFIRM = "✅ Import"
+PICK_IMPORT_ISSUER = "Which of our companies issued this invoice?"
+ONLY_APPROVERS_IMPORT = "Only approvers can import invoices (it moves the numbering)."
+IMPORT_FIX_HINT = (
+    "Fix it in the admin panel → Invoices → Import past invoices, or send a clearer file"
+)
 READING_DOC = "Reading the document…"
 NOT_A_DOCUMENT = "I couldn't find company or invoice details in that file."
 PICK_PARTY = "Which company in the document do you mean?"
@@ -513,10 +520,48 @@ def instructions_list(rows) -> str:  # noqa: ANN001
 
 def reminder_invoice(inv, issuer, client, days: int) -> str:  # noqa: ANN001
     when = "1 day" if days == 1 else f"{days} days"
+    due = (
+        f"{fmt_money(inv.remaining, inv.currency)} of {fmt_money(inv.amount_gross, inv.currency)}"
+        " still due"
+        if inv.partially_paid
+        else fmt_money(inv.amount_gross, inv.currency)
+    )
     return (
         f"⏰ <b>Invoice {escape(inv.number or '')}</b> ({escape(issuer.code)} → "
-        f"{escape(client.name)}, {fmt_money(inv.amount_gross, inv.currency)}) is "
-        f"<b>overdue by {when}</b> (due {inv.due_date:%d.%m.%Y}) and no payment has been matched."
+        f"{escape(client.name)}, {due}) is "
+        f"<b>overdue by {when}</b> (due {inv.due_date:%d.%m.%Y}) and is not fully paid."
+    )
+
+
+def overdue_summary(items, link: str | None) -> str:  # noqa: ANN001
+    """One message for many overdue invoices of a company."""
+    totals: dict[str, Decimal] = {}
+    for r in items:
+        totals[r.currency] = totals.get(r.currency, Decimal(0)) + (r.amount or 0)
+    worst = sorted(items, key=lambda r: -r.days)[:5]
+    lines = [
+        f"⏰ <b>{len(items)} invoices are overdue</b> — still owed "
+        + ", ".join(f"<b>{fmt_money(v, k)}</b>" for k, v in sorted(totals.items()))
+        + f"; the oldest is {worst[0].days} days late.",
+        "Longest overdue:",
+    ]
+    for r in worst:
+        first = r.text.split("</b>", 1)[0].replace("⏰ <b>", "")
+        lines.append(f"• {first}: {fmt_money(r.amount or 0, r.currency)}, {r.days} days")
+    lines.append(("Full list: " + escape(link)) if link else "Full list: admin → Finance.")
+    return "\n".join(lines)
+
+
+def chase_unlinked(company, items, link: str | None) -> str:  # noqa: ANN001
+    totals: dict[str, Decimal] = {}
+    for bt in items:
+        totals[bt.currency] = totals.get(bt.currency, Decimal(0)) + bt.amount
+    return (
+        f"💸 <b>{escape(company.code)}: {len(items)} received payment(s) are not tied to an "
+        "invoice yet</b> ("
+        + ", ".join(fmt_money(v, k) for k, v in sorted(totals.items()))
+        + "). Link them in Finance → Suggestions, or mark them as not an invoice payment."
+        + (f"\n{escape(link)}" if link else "")
     )
 
 
@@ -643,3 +688,49 @@ def mail_card(m, company, known: str | None) -> str:  # noqa: ANN001
     if m.status.value == "FAILED" and m.detail:
         lines.append(f"Last try: {escape(m.detail[:200])}")
     return "\n".join(lines)[:1000]
+
+
+# --- importing past invoices -------------------------------------------------------------
+
+
+def import_card(company, data: dict, mismatch: bool, exists: bool) -> str:  # noqa: ANN001
+    def v(key: str) -> str:
+        return escape(data.get(key) or "—")
+
+    lines = [
+        f"📥 <b>Import as a past invoice of {escape(company.code)}</b>",
+        f"Number: <b>{v('number')}</b> · issued {v('issue_date')} · due {v('due_date')}",
+        f"Client: <b>{v('client_name')}</b> (ID {v('client_number')})",
+        f"Total: <b>{v('total')} {v('currency')}</b>",
+        "It becomes a sent invoice with this file as its PDF; payments already in the bank "
+        "with its number are matched.",
+    ]
+    if mismatch:
+        lines.append(f"⚠️ The document names <b>{v('issuer_name')}</b> as the issuer.")
+    if exists:
+        lines.append(f"⚠️ {escape(company.code)} already has invoice {v('number')}.")
+    return "\n".join(lines)
+
+
+def imported(inv, company, next_number: str | None, matched: list) -> str:  # noqa: ANN001
+    text = (
+        f"✅ Imported invoice <b>{escape(inv.number)}</b> of {escape(company.code)} "
+        f"({fmt_money(inv.amount_gross, inv.currency)})."
+    )
+    if next_number:
+        text += (
+            f"\nThe next new invoice of {escape(company.code)} gets number <b>{next_number}</b>."
+        )
+    if matched:
+        text += (
+            f"\n💰 {len(matched)} payment(s) with its number found in the bank: paid "
+            f"{fmt_money(inv.paid, inv.currency)}"
+            + (
+                " — <b>fully paid</b>."
+                if inv.status.value == "PAID"
+                else f", <b>{fmt_money(inv.remaining, inv.currency)} still due</b>."
+            )
+        )
+    else:
+        text += "\nNo payment with its number in the bank yet; Finance shows what is still owed."
+    return text

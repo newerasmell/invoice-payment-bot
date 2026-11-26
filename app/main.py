@@ -20,6 +20,7 @@ from app.config import Settings, get_settings
 from app.db.migrate import upgrade_to_head
 from app.db.session import Database
 from app.invoices.pdf import pdf_engine_status
+from app.llm.parser import make_parser
 from app.payments.poller import poll_forever
 from app.reminders import remind_forever
 
@@ -45,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         db = await bootstrap(settings)
         bank = make_bank_provider(settings, db)
         app.state.db, app.state.bank = db, bank
+        app.state.parser = getattr(app.state, "parser", None) or make_parser(settings)
         polling: asyncio.Task[None] | None = None
         bot = None
         if settings.telegram_bot_token:

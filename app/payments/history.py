@@ -29,6 +29,7 @@ class HistoryState:
     finished: datetime | None = None
     seen: int = 0
     added: int = 0
+    reconciled: int = 0
     error: str | None = None
     log: list[str] = field(default_factory=list)
 
@@ -38,6 +39,7 @@ async def load_history(
 ) -> None:
     state.running, state.since, state.error = True, since, None
     state.started, state.finished, state.seen, state.added = datetime.now(UTC), None, 0, 0
+    state.reconciled = 0
     cutoff = datetime.now(UTC) - timedelta(hours=settings.poll_lookback_hours)
     try:
         async with psync._sync_lock:
@@ -59,12 +61,20 @@ async def load_history(
                     state.added += 1
                 await s.commit()
         async with db.session() as s:
+            from app.payments.reconcile import auto_reconcile
+
+            state.reconciled = len(await auto_reconcile(s))
             audit(
                 s,
                 "admin:web",
                 "bank.history_loaded",
                 None,
-                {"since": since.isoformat(), "seen": state.seen, "added": state.added},
+                {
+                    "since": since.isoformat(),
+                    "seen": state.seen,
+                    "added": state.added,
+                    "reconciled": state.reconciled,
+                },
             )
             await s.commit()
     except Exception as e:  # shown on the Finance page

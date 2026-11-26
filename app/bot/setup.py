@@ -9,7 +9,7 @@ from app.bot.auth import WhitelistMiddleware
 from app.bot.handlers import make_routers
 from app.config import Settings
 from app.db.session import Database
-from app.llm.parser import InvoiceParser
+from app.llm.parser import InvoiceParser, make_parser
 
 BOT_COMMANDS = [
     BotCommand(command="invoices", description="Recent invoices"),
@@ -31,8 +31,7 @@ def make_dispatcher(
     settings: Settings, db: Database, bank: BankProvider, parser: InvoiceParser | None = None
 ) -> Dispatcher:
     if parser is None:
-        key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
-        parser = InvoiceParser(key, settings.claude_model)
+        parser = make_parser(settings)
     dp = Dispatcher(settings=settings, db=db, bank=bank, parser=parser)
     dp.update.outer_middleware(WhitelistMiddleware(db))
     dp.include_routers(*make_routers(settings.dev_commands_enabled))

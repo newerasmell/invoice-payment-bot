@@ -26,6 +26,7 @@ from app.db.models import (
     CompanyBankAccount,
     Counterparty,
     InstructionStatus,
+    Invoice,
     PaymentInstruction,
     UserRole,
 )
@@ -44,10 +45,13 @@ class DocFlow(StatesGroup):
     choose_party = State()  # data: doc, purpose
     confirm_company = State()  # data: proposal
     pick_payer = State()  # data: doc, files
+    import_issuer = State()  # data: data, file
+    confirm_import = State()  # data: company_id, data, file
 
 
 class Doc(CallbackData, prefix="dc"):
-    action: str  # inv | client | company | pay | party | payer | confirm | cancel
+    # inv | client | company | pay | import | party | payer | confirm | impco | impok | cancel
+    action: str
     v: int = 0
 
 
@@ -103,6 +107,7 @@ async def show_menu(message: Message, state: FSMContext, files: tuple[Attachment
                 [(texts.BTN_DOC_CLIENT, Doc(action="client").pack())],
                 [(texts.BTN_DOC_COMPANY, Doc(action="company").pack())],
                 [(texts.BTN_DOC_PAY, Doc(action="pay").pack())],
+                [(texts.BTN_DOC_IMPORT, Doc(action="import").pack())],
                 [(texts.CANCEL, Doc(action="cancel").pack())],
             ]
         ),
@@ -133,7 +138,9 @@ async def run_action(
         await state.clear()
         return
     await status.delete()
-    if intent == "client":
+    if intent == "import":
+        await _import_from_doc(message, state, db, settings, user, doc, files)
+    elif intent == "client":
         await _client_from_doc(message, state, db, settings, user, doc)
     elif intent == "company":
         await _company_from_doc(message, state, db, settings, user, doc)
@@ -419,6 +426,118 @@ async def _pay_from_doc(
     await _create_instruction(message, state, db, settings, user, doc, files, payer.id)
 
 
+# --- 📥 import as our past invoice -------------------------------------------------------
+
+
+async def _import_from_doc(
+    message: Message,
+    state: FSMContext,
+    db: Database,
+    settings: Settings,
+    user: AllowedUser,
+    doc: DocumentRead,
+    files: tuple[Attachment, ...],
+) -> None:
+    from app.invoices.importer import doc_to_data
+
+    async with db.session() as s:
+        companies = [
+            c
+            for c in (await s.scalars(select(Company).order_by(Company.code))).all()
+            if not user.companies or c.code in {x.upper() for x in user.companies}
+        ]
+    data = doc_to_data(doc)
+    path = await _store_document(settings, files[:1])
+    issuer = _ours(doc.issuer, companies) if doc.issuer.name else None
+    if issuer is None and len(companies) == 1:
+        issuer = companies[0]
+    if issuer is None:
+        await state.set_state(DocFlow.import_issuer)
+        await state.set_data({"data": data, "file": path})
+        await message.answer(
+            texts.PICK_IMPORT_ISSUER,
+            reply_markup=_kb(
+                [
+                    [(f"{c.code} · {c.legal_name or c.name}", Doc(action="impco", v=c.id).pack())]
+                    for c in companies
+                ]
+                + [[(texts.CANCEL, Doc(action="cancel").pack())]]
+            ),
+        )
+        return
+    await _show_import(message, state, db, issuer.id, data, path)
+
+
+async def _show_import(
+    message: Message, state: FSMContext, db: Database, company_id: int, data: dict, path: str
+) -> None:
+    from app.invoices.importer import issuer_mismatch
+
+    async with db.session() as s:
+        company = await s.get(Company, company_id)
+        exists = await s.scalar(
+            select(Invoice.id).where(
+                Invoice.issuer_id == company.id, Invoice.number == (data.get("number") or None)
+            )
+        )
+        text = texts.import_card(company, data, issuer_mismatch(company, data), bool(exists))
+    await state.set_state(DocFlow.confirm_import)
+    await state.set_data({"company_id": company_id, "data": data, "file": path})
+    await message.answer(
+        text,
+        reply_markup=_kb(
+            [
+                [
+                    (texts.BTN_IMPORT_CONFIRM, Doc(action="impok").pack()),
+                    (texts.CANCEL, Doc(action="cancel").pack()),
+                ]
+            ]
+        ),
+    )
+
+
+async def _do_import(
+    message: Message,
+    state: FSMContext,
+    db: Database,
+    settings: Settings,
+    user: AllowedUser,
+    data: dict,
+) -> None:
+    from app.invoices import importer
+    from app.payments.reconcile import auto_reconcile
+
+    await state.clear()
+    if user.role != UserRole.APPROVER:
+        await message.answer(texts.ONLY_APPROVERS_IMPORT)
+        return
+    async with db.session() as s:
+        company = await s.get(Company, data["company_id"])
+        try:
+            result = await importer.import_invoice(
+                s, settings, company, data["data"], data["file"], actor_tg(user.telegram_id)
+            )
+        except importer.ImportError_ as e:
+            await message.answer(f"❗ {escape(str(e))}. {texts.IMPORT_FIX_HINT}")
+            return
+        matched = await auto_reconcile(s, company.id, actor_tg(user.telegram_id))
+        await s.commit()
+        inv = result.invoice
+        text = texts.imported(
+            inv,
+            company,
+            inv_svc_number(company, result.numbering_moved_to),
+            [m for m in matched if m.invoice.id == inv.id],
+        )
+    await message.answer(text)
+
+
+def inv_svc_number(company: Company, n: int | None) -> str | None:
+    from app.invoices.service import number_for
+
+    return number_for(company, n) if n else None
+
+
 async def _store_document(settings: Settings, files: tuple[Attachment, ...]) -> str | None:
     if not files:
         return None
@@ -502,7 +621,7 @@ async def on_doc(
         await cb.message.edit_text(texts.CANCELLED)
         return
     current = await state.get_state()
-    if act in ("inv", "client", "company", "pay"):
+    if act in ("inv", "client", "company", "pay", "import"):
         if current != DocFlow.menu.state:
             await cb.message.edit_text(texts.FLOW_EXPIRED)
             return
@@ -523,6 +642,14 @@ async def on_doc(
         party = (doc.issuer, doc.recipient)[min(callback_data.v, 1)]
         await cb.message.edit_reply_markup(reply_markup=None)
         await _save_client(cb.message, state, db, settings, allowed_user, party)
+        return
+    if act == "impco" and current == DocFlow.import_issuer.state:
+        await cb.message.edit_reply_markup(reply_markup=None)
+        await _show_import(cb.message, state, db, callback_data.v, data["data"], data["file"])
+        return
+    if act == "impok" and current == DocFlow.confirm_import.state:
+        await cb.message.edit_reply_markup(reply_markup=None)
+        await _do_import(cb.message, state, db, settings, allowed_user, data)
         return
     if act == "confirm" and current == DocFlow.confirm_company.state:
         await _confirm_company(cb, state, db, settings, allowed_user)

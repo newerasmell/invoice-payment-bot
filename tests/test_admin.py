@@ -645,3 +645,43 @@ def test_mailbox_panel_and_test(client: TestClient, sync_db: Session, monkeypatc
 
     monkeypatch.setattr(mail, "check_login", refuse)
     assert "bad credentials" in post(client, f"/admin/companies/{cid}/imap-test", {}, token).text
+
+
+def test_delete_invoice_and_clear_company(client: TestClient, sync_db: Session) -> None:
+    from app.db.models import Counterparty, Invoice, InvoiceStatus
+
+    token = login(client)
+    x = company_id(sync_db, "X")
+    c = Counterparty(name="Test Client")
+    sync_db.add(c)
+    sync_db.flush()
+    inv = Invoice(
+        issuer_id=x,
+        counterparty_id=c.id,
+        number="0000000005",
+        amount_net=Decimal(10),
+        vat_rate=Decimal(0),
+        amount_vat=Decimal(0),
+        amount_gross=Decimal(10),
+        currency="EUR",
+        status=InvoiceStatus.APPROVED,
+    )
+    sync_db.add(inv)
+    sync_db.commit()
+    inv_id = inv.id
+    page = client.get(f"/admin/invoices/{inv_id}/delete").text
+    assert "Type <b>0000000005</b> to confirm" in page and "gap" in page
+    r = post(client, f"/admin/invoices/{inv_id}/delete", {"confirm": "nope"}, token)
+    assert r.status_code == 422 and "Type 0000000005" in r.text
+    r = post(client, f"/admin/invoices/{inv_id}/delete", {"confirm": "0000000005"}, token)
+    assert r.status_code == 303
+    sync_db.expire_all()
+    assert sync_db.get(Invoice, inv_id) is None
+
+    url = f"/admin/companies/{x}/clear-invoices"
+    assert post(client, url, {"confirm": "Z", "next_number": "50"}, token).status_code == 303
+    sync_db.expire_all()
+    assert sync_db.get(Company, x).invoice_next_number != 50  # wrong code: nothing happened
+    post(client, url, {"confirm": "X", "next_number": "50"}, token)
+    sync_db.expire_all()
+    assert sync_db.get(Company, x).invoice_next_number == 50

@@ -65,7 +65,9 @@ async def _menu(harness: BotHarness) -> None:
     calls = await harness.send_raw("", document=PDF)
     [menu] = [c for c in calls if isinstance(c, SendMessage)]
     assert menu.text == "What should I do with this document?"
-    assert kb(menu) == [Doc(action=a).pack() for a in ("inv", "client", "company", "pay", "cancel")]
+    assert kb(menu) == [
+        Doc(action=a).pack() for a in ("inv", "client", "company", "pay", "import", "cancel")
+    ]
 
 
 async def test_save_client_from_document(harness: BotHarness, db) -> None:

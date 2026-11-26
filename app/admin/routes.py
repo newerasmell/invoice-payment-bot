@@ -1094,6 +1094,25 @@ async def finance_link(request: Request, session: DB) -> Response:
     return redirect(back, f"Linked to invoice {invoice.number} ({state})", request)
 
 
+@router.post("/finance/dismiss")
+async def finance_dismiss(request: Request, session: DB) -> Response:
+    from app.payments import sync as psync
+
+    form = await posted(request)
+    back = f.text(form, "back") or "/admin/finance"
+    if not back.startswith("/admin/finance"):
+        back = "/admin/finance"
+    bt = await session.get(BankTransfer, int(f.text(form, "transfer") or 0))
+    if bt is None:
+        raise HTTPException(404)
+    try:
+        await psync.dismiss_transfer(session, bt, ACTOR)
+        await session.commit()
+    except psync.LinkError as e:
+        return redirect(back, str(e), request)
+    return redirect(back, "Marked as not an invoice payment", request)
+
+
 @router.post("/finance/close-remainder")
 async def finance_close_remainder(request: Request, session: DB) -> Response:
     from app.payments import sync as psync
@@ -1303,6 +1322,306 @@ async def invoices_index(request: Request, session: DB) -> Response:
     settings: Settings = request.app.state.settings
     return render(
         request, "invoices.html", rows=rows, link=lambda inv: inv_svc.public_url(settings, inv)
+    )
+
+
+# --- import of old invoices ----------------------------------------------------------
+
+IMPORT_TYPES = {
+    "application/pdf": ".pdf",
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+MAX_IMPORT_FILES = 50
+MAX_IMPORT_BYTES = 10 * 1024 * 1024
+
+
+async def _read_imports(app: Any, ids: list[int]) -> None:  # noqa: ANN401
+    """Background: let Claude read each uploaded file, one at a time."""
+    from app.db.models import ImportStatus, InvoiceImport
+    from app.invoices import importer
+    from app.llm.parser import ParserError
+
+    db, parser = app.state.db, app.state.parser
+    for row_id in ids:
+        async with db.session() as s:
+            row = await s.get(InvoiceImport, row_id)
+            company = await s.get(Company, row.company_id)
+            try:
+                if not parser.available:
+                    raise ParserError("ANTHROPIC_API_KEY is not set")
+                data = await asyncio.to_thread(Path(row.path).read_bytes)
+                row.data = await importer.read_file(parser, company, data, row.media_type)
+                row.status, row.error = ImportStatus.READY, None
+            except ParserError as e:
+                row.status, row.error = ImportStatus.FAILED, str(e)[:300]
+            except Exception as e:  # one bad file must not stop the batch
+                log.exception("reading import %s failed", row_id)
+                row.status, row.error = ImportStatus.FAILED, f"{type(e).__name__}: {e}"[:300]
+            await s.commit()
+
+
+@router.get("/invoices/import")
+async def invoices_import(request: Request, session: DB) -> Response:
+    from app.db.models import ImportStatus, InvoiceImport
+    from app.invoices import importer
+
+    rows = (
+        await session.scalars(
+            select(InvoiceImport)
+            .where(
+                InvoiceImport.status.in_(
+                    (ImportStatus.READING, ImportStatus.READY, ImportStatus.FAILED)
+                )
+            )
+            .order_by(InvoiceImport.id)
+        )
+    ).all()
+    companies = await _companies(session)
+    by_id = {c.id: c for c in companies}
+    existing = {
+        (i, n)
+        for i, n in (
+            await session.execute(
+                select(Invoice.issuer_id, Invoice.number).where(Invoice.number.is_not(None))
+            )
+        ).all()
+    }
+    warnings = {}
+    for r in rows:
+        w = []
+        if r.status == ImportStatus.READY:
+            if importer.issuer_mismatch(by_id[r.company_id], r.data):
+                w.append(f"the document names {r.data.get('issuer_name')} as the issuer")
+            if (r.company_id, r.data.get("number")) in existing:
+                w.append("this number already exists")
+            for key, what in (
+                ("number", "number"),
+                ("total", "total"),
+                ("issue_date", "date"),
+                ("client_name", "client"),
+            ):
+                if not r.data.get(key):
+                    w.append(f"no {what} found")
+        warnings[r.id] = w
+    return render(
+        request,
+        "invoice_import.html",
+        rows=rows,
+        companies=companies,
+        by_id=by_id,
+        warnings=warnings,
+        reading=sum(r.status == ImportStatus.READING for r in rows),
+        last_numbers=await importer.last_numbers(session),
+        number_for=inv_svc.number_for,
+        parser_ok=request.app.state.parser.available,
+    )
+
+
+@router.post("/invoices/import")
+async def invoices_import_upload(request: Request, session: DB) -> Response:
+    from app.db.models import ImportStatus, InvoiceImport
+
+    form = await request.form(max_files=MAX_IMPORT_FILES + 1, max_fields=200)
+    check_csrf(request, form)
+    company_raw = f.text(form, "company_id") or ""
+    company = await session.get(Company, int(company_raw)) if company_raw.isdigit() else None
+    if company is None:
+        return redirect("/admin/invoices/import", "Choose the company that issued them", request)
+    uploads = [u for u in form.getlist("files") if isinstance(u, UploadFile) and u.filename]
+    if not uploads:
+        return redirect("/admin/invoices/import", "Choose at least one PDF", request)
+    batch = secrets.token_hex(6)
+    folder = request.app.state.settings.uploads_dir / "imports" / batch
+    await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+    ids, skipped = [], []
+    for i, up in enumerate(uploads[:MAX_IMPORT_FILES]):
+        data = await up.read(MAX_IMPORT_BYTES + 1)
+        media = up.content_type or ""
+        if media not in IMPORT_TYPES and (up.filename or "").lower().endswith(".pdf"):
+            media = "application/pdf"
+        if media not in IMPORT_TYPES or len(data) > MAX_IMPORT_BYTES or not data:
+            skipped.append(up.filename)
+            continue
+        if media == "application/pdf" and not data.startswith(b"%PDF"):
+            skipped.append(up.filename)
+            continue
+        path = folder / f"{i:03d}{IMPORT_TYPES[media]}"
+        await asyncio.to_thread(path.write_bytes, data)
+        row = InvoiceImport(
+            batch=batch,
+            company_id=company.id,
+            filename=(up.filename or path.name)[:255],
+            path=str(path),
+            media_type=media,
+            status=ImportStatus.READING,
+            data={},
+        )
+        session.add(row)
+        await session.flush()
+        ids.append(row.id)
+    audit(
+        session,
+        ACTOR,
+        "import.uploaded",
+        f"company:{company.id}",
+        {"files": len(ids), "skipped": len(skipped)},
+    )
+    await session.commit()
+    task = asyncio.create_task(_read_imports(request.app, ids))
+    tasks = getattr(request.app.state, "import_tasks", None)
+    if tasks is None:
+        tasks = request.app.state.import_tasks = set()
+    tasks.add(task)  # keep a reference until it finishes
+    task.add_done_callback(tasks.discard)
+    msg = f"Reading {len(ids)} file(s)…"
+    if skipped:
+        msg += f" Skipped (not a PDF/image or over 10 MB): {', '.join(skipped[:5])}"
+    if len(uploads) > MAX_IMPORT_FILES:
+        msg += f" Only the first {MAX_IMPORT_FILES} files were taken."
+    return redirect("/admin/invoices/import", msg, request)
+
+
+@router.get("/invoices/import/{row_id}/file")
+async def invoices_import_file(row_id: int, session: DB) -> Response:
+    from app.db.models import InvoiceImport
+
+    row = await session.get(InvoiceImport, row_id)
+    if row is None:
+        raise HTTPException(404)
+    return FileResponse(row.path, media_type=row.media_type, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/invoices/import/confirm")
+async def invoices_import_confirm(request: Request, session: DB) -> Response:
+    from app.db.models import ImportStatus, InvoiceImport
+    from app.invoices import importer
+    from app.payments.reconcile import auto_reconcile
+
+    form = await posted(request)
+    settings: Settings = request.app.state.settings
+    discard = f.text(form, "discard") or ""
+    if discard.isdigit():
+        row = await session.get(InvoiceImport, int(discard))
+        if row is not None:
+            row.status = ImportStatus.SKIPPED
+            await session.commit()
+        return redirect("/admin/invoices/import", "Discarded", request)
+    picked = [int(x) for x in form.getlist("pick") if isinstance(x, str) and x.isdigit()]
+    done, failed, moved, companies = [], [], {}, set()
+    for row_id in picked:
+        row = await session.get(InvoiceImport, row_id)
+        if row is None or row.status != ImportStatus.READY:
+            continue
+        data = {k: f.text(form, f"{k}_{row_id}") or "" for k in importer.FIELDS}
+        row.data = {**row.data, **data}
+        company = await session.get(Company, row.company_id)
+        try:
+            async with session.begin_nested():
+                result = await importer.import_invoice(
+                    session, settings, company, data, row.path, ACTOR
+                )
+        except importer.ImportError_ as e:
+            row.error = str(e)
+            failed.append(f"{row.filename}: {e}")
+            continue
+        row.status, row.invoice_id, row.error = ImportStatus.IMPORTED, result.invoice.id, None
+        done.append(result.invoice.number)
+        companies.add(company.id)
+        if result.numbering_moved_to:
+            moved[company.code] = inv_svc.number_for(company, result.numbering_moved_to)
+    reconciled = []
+    for cid in companies:
+        reconciled += await auto_reconcile(session, cid, ACTOR)
+    await session.commit()
+    parts = [f"Imported {len(done)} invoice(s)."]
+    if moved:
+        parts.append(
+            "Next number: " + ", ".join(f"{code} {num}" for code, num in moved.items()) + "."
+        )
+    if reconciled:
+        parts.append(f"{len(reconciled)} payment(s) already in the bank matched by number.")
+    if failed:
+        parts.append("Not imported: " + "; ".join(failed[:3]))
+    return redirect("/admin/invoices/import", " ".join(parts), request)
+
+
+async def _delete_ctx(session: DB, inv: Invoice) -> dict[str, Any]:
+    from sqlalchemy import func as _func
+
+    from app.db.models import PaymentMatch
+    from app.invoices import cleanup
+
+    issuer = await session.get(Company, inv.issuer_id)
+    payments = await session.scalar(
+        select(_func.count(PaymentMatch.id)).where(PaymentMatch.invoice_id == inv.id)
+    )
+    return {
+        "inv": inv,
+        "issuer": issuer,
+        "client": await session.get(Counterparty, inv.counterparty_id),
+        "what": cleanup.label(inv),
+        "token": inv.number or str(inv.id),
+        "payments": payments or 0,
+        "latest": bool(
+            inv.number and inv.number == inv_svc.number_for(issuer, issuer.invoice_next_number - 1)
+        ),
+    }
+
+
+@router.get("/invoices/{invoice_id}/delete")
+async def invoice_delete_form(request: Request, invoice_id: int, session: DB) -> Response:
+    inv = await session.get(Invoice, invoice_id)
+    if inv is None:
+        raise HTTPException(404)
+    return render(request, "invoice_delete.html", error=None, **await _delete_ctx(session, inv))
+
+
+@router.post("/invoices/{invoice_id}/delete")
+async def invoice_delete(request: Request, invoice_id: int, session: DB) -> Response:
+    from app.invoices import cleanup
+
+    form = await posted(request)
+    inv = await session.get(Invoice, invoice_id)
+    if inv is None:
+        raise HTTPException(404)
+    ctx = await _delete_ctx(session, inv)
+    if f.text(form, "confirm") != ctx["token"]:
+        return render(
+            request, "invoice_delete.html", 422, error=f"Type {ctx['token']} to confirm", **ctx
+        )
+    try:
+        done = await cleanup.delete_invoice(session, inv, ACTOR)
+    except cleanup.DeleteError as e:
+        return render(request, "invoice_delete.html", 422, error=str(e), **ctx)
+    await session.commit()
+    extra = " Numbering stepped back." if done.numbering_rolled_back else ""
+    return redirect("/admin/invoices", f"Deleted {done.label}.{extra}", request)
+
+
+@router.post("/companies/{company_id}/clear-invoices")
+async def company_clear_invoices(request: Request, company_id: int, session: DB) -> Response:
+    from app.invoices import cleanup
+
+    form = await posted(request)
+    company = await load_company(session, company_id)
+    if f.text(form, "confirm") != company.code:
+        return redirect(
+            f"/admin/companies/{company.id}#danger", "Not deleted: type the code", request
+        )
+    raw = f.text(form, "next_number") or "1"
+    if not raw.isdigit() or int(raw) < 1:
+        return redirect(
+            f"/admin/companies/{company.id}#danger", "Next number must be 1 or more", request
+        )
+    n = await cleanup.clear_company(session, company, int(raw), ACTOR)
+    await session.commit()
+    return redirect(
+        f"/admin/companies/{company.id}",
+        f"Deleted {n} invoice(s) of {company.code}; the next one gets number "
+        f"{inv_svc.number_for(company, int(raw))}",
+        request,
     )
 
 

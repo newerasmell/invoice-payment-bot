@@ -83,6 +83,20 @@ from code: transfers are executed by a human in the bank panel. See `CLAUDE.md` 
   payment instruction for that company (still needs approval); unverified emails get a
   "confirm the IBAN by phone" warning. Admin → company → **Test mailbox**.
   Gmail: enable IMAP and use an app password. Microsoft 365 needs OAuth (not built yet).
+- **Deleting invoices (done):** Admin → Invoices → **Delete** (type the number to confirm):
+  removes the invoice and its PDF, unties its payments (they show up again in Suggestions);
+  deleting the latest number steps the numbering back. Admin → company → **Danger zone**:
+  delete all invoices of a company and set the next number (end of the test period).
+- **Importing past invoices (done):** Admin → Invoices → **Import past invoices** (up to 50
+  PDFs/photos at once; Claude reads them, you check and correct a table, then import) or in
+  Telegram: send the PDF → **📥 Our past invoice (import)**. They become SENT invoices with the
+  original file, clients are found (by company number/name) or created, and the numbering
+  continues after the highest imported number.
+- **Reconciliation and chasing (done):** after an import and after loading bank history,
+  payments with the invoice number in the reason are matched automatically (partly or fully);
+  the rest appear in Finance → Suggestions, where receipts that are not for an invoice can be
+  marked "not an invoice". Daily: overdue invoices (one summary per company when there are
+  many) and received payments not tied to an invoice for over a day.
 - **Credit notes (done):** `/credit <invoice number> [reason]` drafts a credit note for the full
   amount (negative lines, same parties as the invoice) with Approve / Reject. Approval gives it
   the next number in the issuer's series and cancels the invoice (a PAID one stays PAID; the

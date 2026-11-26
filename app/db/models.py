@@ -56,6 +56,7 @@ class InvoiceStatus(StrEnum):
 class InvoiceSource(StrEnum):
     MANUAL = "manual"
     RULE = "rule"
+    IMPORT = "import"  # an invoice issued before this system, loaded from its PDF
 
 
 class TransferDirection(StrEnum):
@@ -248,6 +249,32 @@ class InvoiceRequest(Timestamped, Base):
     decided_by: Mapped[int | None] = mapped_column(BigInteger)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decline_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class ImportStatus(StrEnum):
+    READING = "READING"
+    READY = "READY"  # read; waiting for review in the admin
+    FAILED = "FAILED"
+    IMPORTED = "IMPORTED"
+    SKIPPED = "SKIPPED"
+
+
+class InvoiceImport(Timestamped, Base):
+    """One uploaded PDF of an invoice we issued before this system (Admin → Invoices → Import).
+    Claude reads it; a human reviews the figures; only then an Invoice is created."""
+
+    __tablename__ = "invoice_imports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch: Mapped[str] = mapped_column(String(32), index=True)
+    company_id: Mapped[int] = mapped_column(Integer)
+    filename: Mapped[str] = mapped_column(String(255))
+    path: Mapped[str] = mapped_column(String(512))
+    media_type: Mapped[str] = mapped_column(String(64))
+    status: Mapped[ImportStatus] = mapped_column(_enum(ImportStatus), default=ImportStatus.READING)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+    invoice_id: Mapped[int | None] = mapped_column(Integer)
 
 
 class InboxStatus(StrEnum):

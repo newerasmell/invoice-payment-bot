@@ -176,5 +176,17 @@
   </div>
   {% else %}<div class="empty">No templates yet.</div>{% endif %}
 </div>
+<div class="panel danger-zone" id="danger">
+  <h2>Danger zone</h2>
+  <p class="small muted" style="margin-top:0">End of the test period: delete <b>all</b> invoices and credit notes of {{ company.code }} and set the number the next real invoice gets. Payments tied to them become unlinked again. This cannot be undone; every deletion is kept in the audit log.</p>
+  <form method="post" action="/admin/companies/{{ company.id }}/clear-invoices" class="actions" onsubmit="return confirm('Delete ALL invoices of {{ company.code }}?')">
+    {{ csrf_input(csrf) }}
+    <label class="small" for="cc">Type <b>{{ company.code }}</b> to confirm</label>
+    <input id="cc" type="text" name="confirm" autocomplete="off" style="width:120px">
+    <label class="small" for="nn">Next invoice number</label>
+    <input id="nn" type="number" name="next_number" min="1" value="1" style="width:140px">
+    <button class="btn danger small" type="submit">Delete all invoices</button>
+  </form>
+</div>
 {% endif %}
 {% endblock %}

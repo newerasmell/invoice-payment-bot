@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set section = "invoices" %}
+{% block title %}Import invoices{% endblock %}
+{% block head %}{% if reading %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/invoices">Invoices</a> /</div>
+<h1>Import past invoices</h1>
+<p class="sub">Upload invoices your companies issued before this system (PDF or photo). They become sent invoices with the original file, the clients are found or created, the numbering continues after the highest imported number, and payments already in the bank are matched by the invoice number. Anything uncertain shows up in Finance → Suggestions.</p>
+{% if not parser_ok %}<div class="alert">Reading needs ANTHROPIC_API_KEY on the server.</div>{% endif %}
+
+<div class="panel">
+  <form method="post" action="/admin/invoices/import" enctype="multipart/form-data" class="form-grid">
+    {{ csrf_input(csrf) }}
+    <div class="field"><label>Issued by</label>
+      <select name="company_id" required><option value="">Choose…</option>
+        {% for c in companies %}<option value="{{ c.id }}">{{ c.code }} – {{ c.legal_name or c.name }} (next number {{ number_for(c, c.invoice_next_number) }})</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>Files (up to 50 PDFs or photos, 10 MB each)</label>
+      <input type="file" name="files" multiple accept="application/pdf,image/jpeg,image/png,image/webp" required></div>
+    <div class="full"><button class="btn" type="submit">Upload and read</button></div>
+  </form>
+</div>
+
+{% if reading %}<div class="flash">Reading {{ reading }} file{{ 's' if reading != 1 }}… this page refreshes by itself.</div>{% endif %}
+
+{% if rows %}
+<form method="post" action="/admin/invoices/import/confirm">
+  {{ csrf_input(csrf) }}
+  <div class="imp-head">
+    <div><h2 style="margin:0">Check and import</h2>
+      <div class="small muted">Correct anything Claude misread. Only ticked invoices are imported; ones with a warning are not ticked.</div></div>
+    <button class="btn" type="submit">Import ticked invoices</button>
+  </div>
+  <div class="imp-cards">
+  {% for r in rows %}
+  {% set d = r.data %}
+  {% set w = warnings[r.id] %}
+  <div class="imp-card {{ 'is-warn' if w }} {{ 'is-off' if r.status.value != 'READY' }}">
+    <div class="imp-top">
+      <label class="imp-pick">
+        {% if r.status.value == 'READY' %}<input type="checkbox" name="pick" value="{{ r.id }}" {{ 'checked' if not w }}>{% endif %}
+        <span class="imp-title">{{ d.number or r.filename }}</span>
+      </label>
+      <span class="badge">{{ by_id[r.company_id].code }}</span>
+      {% if r.status.value == 'READING' %}<span class="badge">reading…</span>
+      {% elif r.status.value == 'FAILED' %}<span class="badge late">could not read</span>
+      {% elif w %}<span class="badge warn">check</span>
+      {% else %}<span class="badge ok">ready</span>{% endif %}
+      <span class="imp-spacer"></span>
+      <a class="small" href="/admin/invoices/import/{{ r.id }}/file" target="_blank">{{ r.filename }} ↗</a>
+      <button class="linkbtn small imp-discard" type="submit" name="discard" value="{{ r.id }}">Discard</button>
+    </div>
+    {% if w or (r.error and r.status.value == 'READY') %}
+    <ul class="imp-warn">{% for x in w %}<li>{{ x }}</li>{% endfor %}{% if r.error and r.status.value == 'READY' %}<li class="err">Not imported: {{ r.error }}</li>{% endif %}</ul>
+    {% endif %}
+    {% if r.status.value == 'FAILED' %}<p class="small" style="color:var(--danger);margin:8px 0 0">{{ r.error }}</p>
+    {% elif r.status.value == 'READY' %}
+    <div class="imp-grid">
+      <div class="field"><label>Invoice number</label><input type="text" class="mono" name="number_{{ r.id }}" value="{{ d.number }}"></div>
+      <div class="field"><label>Issue date</label><input type="text" name="issue_date_{{ r.id }}" value="{{ d.issue_date }}" placeholder="31.12.2026"></div>
+      <div class="field"><label>Due date</label><input type="text" name="due_date_{{ r.id }}" value="{{ d.due_date }}" placeholder="from payment terms"></div>
+      <div class="field imp-amount"><label>Total</label><div class="imp-money"><input type="text" name="total_{{ r.id }}" value="{{ d.total }}"><input type="text" name="currency_{{ r.id }}" value="{{ d.currency }}" class="cur-in" maxlength="3"></div></div>
+      <div class="field imp-wide"><label>Client</label><input type="text" name="client_name_{{ r.id }}" value="{{ d.client_name }}"></div>
+      <div class="field"><label>Client ID (EIK)</label><input type="text" name="client_number_{{ r.id }}" value="{{ d.client_number }}"></div>
+      {% for k in ("client_vat", "client_address", "client_city", "client_country") %}<input type="hidden" name="{{ k }}_{{ r.id }}" value="{{ d[k] }}">{% endfor %}
+    </div>
+    {% if d.client_address or d.client_city %}<div class="small muted" style="margin-top:6px">{{ [d.client_address, d.client_city, d.client_country] | select | join(", ") }}{% if d.client_vat %} · VAT {{ d.client_vat }}{% endif %}</div>{% endif %}
+    {% endif %}
+  </div>
+  {% endfor %}
+  </div>
+  <div class="actions" style="margin:4px 0 20px"><button class="btn" type="submit">Import ticked invoices</button></div>
+</form>
+{% endif %}
+
+<div class="panel">
+  <h2>Then: payments</h2>
+  <p class="small muted" style="margin-top:0">For old invoices, load the bank history from the earliest invoice date in <a href="/admin/finance">Finance → Bank history</a>. Payments with the invoice number in the reason are matched automatically; the rest appear as suggestions, and anything still unpaid is chased in the daily summary.</p>
+</div>
+{% endblock %}

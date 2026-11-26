@@ -175,6 +175,20 @@ async def link_transfer(
     await mark_paid(session, invoice, bt, actor, f"linked by hand ({match.method})")
 
 
+async def dismiss_transfer(session: AsyncSession, bt: BankTransfer, actor: str) -> None:
+    """A received payment that is not for an invoice (fees, settlements, own transfers)."""
+    if bt.direction != TransferDirection.INCOMING:
+        raise LinkError("Only received payments can be marked")
+    match = await session.scalar(select(PaymentMatch).where(PaymentMatch.transfer_id == bt.id))
+    if match is not None and match.invoice_id is not None:
+        raise LinkError("This payment is tied to an invoice")
+    if match is None:
+        match = PaymentMatch(transfer_id=bt.id, confidence=MatchConfidence.LOW, method="dismissed")
+        session.add(match)
+    match.method = "dismissed"
+    audit(session, actor, "transfer.dismissed", f"transfer:{bt.id}")
+
+
 async def close_remainder(session: AsyncSession, invoice: Invoice, actor: str) -> None:
     """Mark an invoice paid although a small remainder is left (e.g. bank charges)."""
     if invoice.status not in _OPEN or not invoice.paid:

@@ -6,6 +6,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 from aiogram import Bot
 from sqlalchemy import select
@@ -27,10 +28,16 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class Reminder:
-    kind: str  # invoice_overdue | instruction_waiting
+    kind: str  # invoice_overdue | instruction_waiting | payments_unlinked
     company_id: int
     entity_id: int
     text: str
+    amount: Decimal | None = None  # still due / unlinked total
+    currency: str = ""
+    days: int = 0
+
+
+GROUP_AT = 3  # more overdue invoices than this for one company -> one summary message
 
 
 def _aware(dt: datetime | None) -> datetime | None:
@@ -66,6 +73,8 @@ async def collect(
     for inv, issuer, client in rows:
         if not _due_again(inv.reminded_at, now, settings):
             continue
+        if inv.kind == "credit_note" or inv.remaining <= 0:
+            continue
         inv.reminded_at = now
         days = (today - inv.due_date).days
         out.append(
@@ -74,6 +83,9 @@ async def collect(
                 issuer.id,
                 inv.id,
                 texts.reminder_invoice(inv, issuer, client, days),
+                inv.remaining,
+                inv.currency,
+                days,
             )
         )
     cutoff = now - timedelta(hours=settings.instruction_timeout_hours)
@@ -101,14 +113,96 @@ async def collect(
                 texts.reminder_instruction(instr, payer, hours),
             )
         )
+    out += await _unlinked_payments(session, settings, now)
     return out
 
 
-async def send(bot: Bot, db: Database, reminders: list[Reminder]) -> None:
+async def _unlinked_payments(
+    session: AsyncSession, settings: Settings, now: datetime
+) -> list[Reminder]:
+    """Received payments not tied to any invoice for over a day: one nudge per company."""
+    from sqlalchemy import func
+
+    from app.bot import texts
+    from app.db.models import AuditLog
+    from app.suggestions import unlinked_incoming
+
+    old = now - timedelta(hours=24)
+    by_company: dict[int, list] = {}
+    for bt in await unlinked_incoming(session):
+        when = _aware(bt.booked_at or bt.created_at)
+        if when is not None and when < old:
+            by_company.setdefault(bt.company_id, []).append(bt)
+    out = []
+    for company_id, items in by_company.items():
+        entity = f"company:{company_id}"
+        last = await session.scalar(
+            select(func.max(AuditLog.ts)).where(
+                AuditLog.action == "chase.unlinked", AuditLog.entity == entity
+            )
+        )
+        if not _due_again(last, now, settings):
+            continue
+        session.add(  # stamped with this run's time, so "once a day" counts from it
+            AuditLog(
+                ts=now,
+                actor="system",
+                action="chase.unlinked",
+                entity=entity,
+                payload={"payments": len(items)},
+            )
+        )
+        company = await session.get(Company, company_id)
+        out.append(
+            Reminder(
+                "payments_unlinked",
+                company_id,
+                company_id,
+                texts.chase_unlinked(company, items, _finance_link(settings, company_id)),
+            )
+        )
+    return out
+
+
+def _finance_link(settings: Settings, company_id: int) -> str | None:
+    if not settings.public_base_url:
+        return None
+    return f"{settings.public_base_url.rstrip('/')}/admin/finance?company={company_id}"
+
+
+def group_overdue(reminders: list[Reminder], settings: Settings | None) -> list[Reminder]:
+    """Many overdue invoices of one company (e.g. after importing old ones) become a single
+    summary instead of a message each."""
+    from app.bot import texts
+
+    overdue: dict[int, list[Reminder]] = {}
+    for r in reminders:
+        if r.kind == "invoice_overdue":
+            overdue.setdefault(r.company_id, []).append(r)
+    out = [r for r in reminders if r.kind != "invoice_overdue"]
+    for company_id, items in overdue.items():
+        if len(items) <= GROUP_AT:
+            out += items
+            continue
+        link = _finance_link(settings, company_id) if settings else None
+        out.append(
+            Reminder(
+                "overdue_summary",
+                company_id,
+                company_id,
+                texts.overdue_summary(items, link),
+            )
+        )
+    return out
+
+
+async def send(
+    bot: Bot, db: Database, reminders: list[Reminder], settings: Settings | None = None
+) -> None:
     from app.bot.documents_flow import Ins
     from app.bot.payments_flow import _recipients
 
-    for r in reminders:
+    for r in group_overdue(reminders, settings):
         async with db.session() as s:
             company = await s.get(Company, r.company_id)
         kb = None
@@ -127,7 +221,7 @@ async def send(bot: Bot, db: Database, reminders: list[Reminder]) -> None:
             )
         for chat in await _recipients(db, company):
             try:
-                await bot.send_message(chat, r.text, reply_markup=kb)
+                await bot.send_message(chat, r.text, reply_markup=kb, disable_web_page_preview=True)
             except Exception:
                 log.warning("could not send a reminder to %s", chat, exc_info=True)
 
@@ -137,7 +231,7 @@ async def run_once(settings: Settings, db: Database, bot: Bot | None) -> list[Re
         reminders = await collect(s, settings)
         await s.commit()
     if bot is not None and reminders:
-        await send(bot, db, reminders)
+        await send(bot, db, reminders, settings)
     return reminders
 
 
