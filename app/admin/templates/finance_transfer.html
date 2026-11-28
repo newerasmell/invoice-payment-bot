@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set section = "finance" %}
+{% block title %}Payment{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{{ back }}">Finance</a> /</div>
+<h1>{{ "Received" if bt.direction.value == "incoming" else "Sent" }} {{ "{:,.2f}".format(bt.amount) }} {{ bt.currency }}</h1>
+<div class="panel">
+  <div class="pay-head">
+    <table class="kv">
+      <tr><th>Date</th><td>{{ (bt.booked_at or bt.created_at).strftime("%d.%m.%Y") }}</td></tr>
+      <tr><th>{{ "From" if bt.direction.value == "incoming" else "To" }}</th><td><b>{{ (bt.payer_name if bt.direction.value == "incoming" else bt.beneficiary_name) or "?" }}</b> <span class="mono small muted">{{ (bt.payer_account if bt.direction.value == "incoming" else bt.beneficiary_account) or "" }}</span></td></tr>
+      <tr><th>To account</th><td><span class="badge">{{ company.code }}</span> <span class="mono small">{{ bt.account or "" }}</span></td></tr>
+      <tr><th>Reason</th><td class="mono">{{ bt.reference or "—" }}</td></tr>
+      <tr><th>Bank id</th><td class="mono small muted">{{ bt.external_id }}</td></tr>
+    </table>
+    <div class="pay-state">
+      {% if current %}
+        <div class="small muted">Tied to</div>
+        <div class="pay-now">invoice <b>{{ current.number }}</b></div>
+        <div class="small muted">and applied to that client's invoices oldest first</div>
+      {% elif match and match.method == "dismissed" %}
+        <div class="pay-now">Not an invoice payment</div>
+      {% else %}
+        <div class="pay-now" style="color:#b54708">Not tied to an invoice</div>
+      {% endif %}
+      <div class="actions" style="margin-top:12px;justify-content:flex-end">
+        {% if current %}
+        <form method="post" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="action" value="unlink"><button class="btn secondary small" type="submit" onclick="return confirm('Untie this payment from {{ current.number }}?')">Unlink</button></form>
+        {% endif %}
+        {% if bt.direction.value == "incoming" and not (match and match.method == "dismissed") %}
+        <form method="post" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="action" value="dismiss"><button class="btn secondary small" type="submit">Not an invoice</button></form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if bt.direction.value == "incoming" %}
+<form method="post" class="panel">
+  {{ csrf_input(csrf) }}
+  <input type="hidden" name="action" value="link">
+  <div class="panel-head"><h2>{{ "Move to another invoice" if current else "Tie to an invoice" }}</h2>
+    <button class="btn" type="submit">Save</button></div>
+  <p class="small muted" style="margin-top:0">Pick the client's invoice. The money is then applied to that client's invoices from the oldest forward, so a wrong invoice number in the reason doesn't matter and whatever is unpaid stays on the latest invoice.</p>
+  {% for g in groups %}
+  <div class="pick-group {{ 'likely' if g.likely }}">
+    <div class="pick-client"><b>{{ g.client.name }}</b>{% if g.likely %} <span class="badge ok">payer</span>{% endif %}
+      <span class="small muted">· still owes {{ "{:,.2f}".format(g.owed) }} {{ bt.currency }}</span>
+      <a class="small" href="/admin/finance/account?issuer={{ company.id }}&client={{ g.client.id }}&currency={{ bt.currency }}">account →</a></div>
+    <div class="pick-list">
+    {% for inv in g.invoices %}
+      <label class="pick-item {{ 'is-current' if current and current.id == inv.id }}">
+        <input type="radio" name="invoice" value="{{ inv.id }}" {{ 'checked' if current and current.id == inv.id }}>
+        <span class="mono">{{ inv.number }}</span>
+        <span class="small muted">{{ inv.issue_date.strftime("%d.%m.%Y") if inv.issue_date else "" }}</span>
+        <span class="pick-amt">{{ "{:,.2f}".format(inv.amount_gross) }}</span>
+        {% if inv.status.value == "PAID" %}<span class="badge ok">paid</span>{% elif inv.paid %}<span class="badge warn">{{ "{:,.2f}".format(inv.remaining) }} due</span>{% else %}<span class="badge">unpaid</span>{% endif %}
+      </label>
+    {% endfor %}
+    </div>
+  </div>
+  {% else %}<div class="empty">{{ company.code }} has no invoices in {{ bt.currency }}.</div>{% endfor %}
+</form>
+{% endif %}
+{% endblock %}

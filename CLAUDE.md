@@ -347,6 +347,20 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   unlinked receipts older than a day → one nudge per company per day (AuditLog
   `chase.unlinked`, stamped with the run time).
 
+## 10b14. Client accounts, oldest first (user decision, 2026-11-28)
+- Payments are applied per account (issuer, client, currency) from the oldest invoice forward
+  (`payments/accounts.recompute_account` is the only writer of `Invoice.amount_paid`); the
+  invoice a PaymentMatch points at only says which account the payment belongs to. Unpaid
+  differences sit on the latest invoices; leftover money is overpaid on the latest one.
+  `Invoice.amount_adjusted` = settled without a payment (closed remainder, legacy PAID; the
+  migration backfills it) and is kept by every recalculation.
+- `sync.mark_paid` / `link_transfer(move=True)` / `unlink_transfer` / `close_remainder` all
+  recalculate the affected accounts. A reason quoting an invoice the account already counts as
+  paid still identifies the client (`sync._paid_by_number`, `reconcile.auto_reconcile`).
+- Admin: `/admin/finance/transfer/<id>` (tie / move / unlink / not an invoice),
+  `/admin/finance/account?issuer&client&currency`, "Apply oldest first to all clients".
+- Fixed: Paynetics `GET /accounts/{account}` returns `data` as a list in production.
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.

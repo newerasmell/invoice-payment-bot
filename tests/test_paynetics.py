@@ -281,3 +281,25 @@ def test_account_shapes(body) -> None:  # noqa: ANN001
 def test_account_shapes_empty() -> None:
     for body in (None, {}, {"data": None}, {"data": "x"}, {"data": {"account": []}}):
         assert pn._account_items(body) == []
+
+
+async def test_balance_when_data_is_a_list() -> None:
+    """Production 2026-11-28: GET /accounts/{account} returned data as a list."""
+    c = pn.PayneticsClient("TPL", "https://api.test/v1", "t", "s")
+
+    async def fake_get(path, params=None):  # noqa: ANN001, ANN202
+        return {
+            "data": [
+                {
+                    "accountNumber": "4141978688845",
+                    "currency": "EUR",
+                    "balance": "9,114.97",
+                    "availableBalance": "9114.97",
+                }
+            ]
+        }
+
+    c._get = fake_get  # type: ignore[method-assign]
+    bal = await c.balance("4141978688845")
+    assert (bal.account, bal.balance) == ("4141978688845", Decimal("9114.97"))
+    await c.aclose()

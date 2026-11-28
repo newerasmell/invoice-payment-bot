@@ -168,9 +168,10 @@ class PayneticsClient:
         body = await self._get(f"/accounts/{account}")
         if body is None:
             return None
-        acc = ((body.get("data") or {}).get("account")) or {}
-        if isinstance(acc, list):
-            acc = next((a for a in acc if _norm(a.get("accountNumber")) == _norm(account)), {})
+        items = _account_items(body)  # the real API returns a list; the spec shows an object
+        acc = next((a for a in items if _norm(a.get("accountNumber")) == _norm(account)), None)
+        if acc is None and len(items) == 1:
+            acc = items[0]
         return self._balance(acc) if acc else None
 
     @staticmethod

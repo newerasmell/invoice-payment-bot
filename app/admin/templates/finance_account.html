@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set section = "finance" %}
+{% block title %}{{ acc.client.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/finance">Finance</a> / account</div>
+<div class="panel-head"><h1 style="margin:0"><span class="badge">{{ company.code }}</span> → {{ acc.client.name }} <span class="muted" style="font-weight:500">· {{ acc.key.currency }}</span></h1>
+  <form method="post" action="/admin/finance/account/recalculate">{{ csrf_input(csrf) }}
+    <input type="hidden" name="issuer" value="{{ acc.key.issuer_id }}"><input type="hidden" name="client" value="{{ acc.key.counterparty_id }}"><input type="hidden" name="currency" value="{{ acc.key.currency }}">
+    <button class="btn secondary small" type="submit">Recalculate oldest first</button></form></div>
+<p class="sub">All payments tied to this client's invoices are applied from the oldest invoice forward; what is unpaid stays on the latest ones.</p>
+
+<div class="kpis">
+  <div class="kpi"><div class="kpi-label">Invoiced · {{ acc.invoices | length }} invoice{{ 's' if acc.invoices | length != 1 }}</div><div class="kpi-value">{{ "{:,.2f}".format(acc.invoiced) }} <span class="cur">{{ acc.key.currency }}</span></div></div>
+  <div class="kpi"><div class="kpi-label">Received · {{ acc.payments | length }} payment{{ 's' if acc.payments | length != 1 }}</div><div class="kpi-value pos"><span class="num">{{ "{:,.2f}".format(acc.received) }}</span> <span class="cur">{{ acc.key.currency }}</span></div>
+    {% if acc.adjusted %}<div class="small muted">+ {{ "{:,.2f}".format(acc.adjusted) }} settled by hand</div>{% endif %}</div>
+  <div class="kpi {{ 'kpi-owed' if acc.balance > 0 }}"><div class="kpi-label">{{ "Still owed" if acc.balance >= 0 else "Paid more than invoiced" }}</div><div class="kpi-value"><span class="num {{ 'neg' if acc.balance > 0 }}">{{ "{:,.2f}".format(acc.balance | abs) }}</span> <span class="cur">{{ acc.key.currency }}</span></div></div>
+</div>
+
+<div class="panel">
+  <h2>Invoices, oldest first</h2>
+  {% if acc.invoices %}
+  <table class="list">
+    <thead><tr><th>No</th><th>Issued</th><th>Due</th><th class="r">Total</th><th class="r">Paid</th><th class="r">Still due</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for inv in acc.invoices %}
+    <tr>
+      <td class="mono"><a href="/admin/invoices/{{ inv.id }}/pdf" target="_blank">{{ inv.number }}</a></td>
+      <td class="small">{{ inv.issue_date.strftime("%d.%m.%Y") if inv.issue_date else "" }}</td>
+      <td class="small">{{ inv.due_date.strftime("%d.%m.%Y") if inv.due_date else "" }}</td>
+      <td class="r">{{ "{:,.2f}".format(inv.amount_gross) }}</td>
+      <td class="r">{{ "{:,.2f}".format(inv.paid) }}{% if inv.amount_adjusted %}<div class="small muted">incl. {{ "{:,.2f}".format(inv.amount_adjusted) }} by hand</div>{% endif %}</td>
+      <td class="r"><b>{{ "{:,.2f}".format(inv.remaining) }}</b></td>
+      <td>{% if inv.status.value == "PAID" and inv.remaining < 0 %}<span class="badge warn">overpaid</span>{% elif inv.status.value == "PAID" %}<span class="badge ok">paid</span>{% elif inv.paid %}<span class="badge warn">part paid</span>{% else %}<span class="badge">unpaid</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty">No issued invoices.</div>{% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head"><h2>Payments in this account</h2><a class="small" href="/admin/finance?company={{ company.id }}&preset=this_year">find more in Finance →</a></div>
+  {% if acc.payments %}
+  <table class="list">
+    <thead><tr><th>Date</th><th>From</th><th>Reason</th><th class="r">Amount</th><th>Quoted / tied to</th><th></th></tr></thead>
+    <tbody>
+    {% for t in acc.payments %}
+    <tr>
+      <td class="small">{{ (t.booked_at or t.created_at).strftime("%d.%m.%Y") }}</td>
+      <td>{{ t.payer_name or "" }}</td>
+      <td class="small muted ref">{{ t.reference or "" }}</td>
+      <td class="r">{{ "{:,.2f}".format(t.amount) }}</td>
+      <td class="mono small">{{ numbers[acc.links[t.id]] }}</td>
+      <td><a class="btn secondary small" href="/admin/finance/transfer/{{ t.id }}?back={{ here | urlencode }}">Change…</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty">No payments tied to this client yet. Tie them from Finance → Transfers ("Change…").</div>{% endif %}
+</div>
+{% endblock %}

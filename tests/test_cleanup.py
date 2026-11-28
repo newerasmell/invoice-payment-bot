@@ -18,14 +18,14 @@ from app.invoices import service as svc
 from tests.conftest import CLIENT_DETAILS
 
 
-async def _issue(db, settings, amount: str = "100") -> Invoice:  # noqa: ANN001
+async def _issue(db, settings, amount: str = "100", client: str = "Client Ltd") -> Invoice:  # noqa: ANN001
     async with db.session() as s:
         x = await s.scalar(
             select(Company).options(selectinload(Company.bank_accounts)).where(Company.code == "X")
         )
-        c = await s.scalar(select(Counterparty).where(Counterparty.name == "Client Ltd"))
+        c = await s.scalar(select(Counterparty).where(Counterparty.name == client))
         if c is None:
-            c = Counterparty(name="Client Ltd", **CLIENT_DETAILS)
+            c = Counterparty(name=client, **CLIENT_DETAILS)
             s.add(c)
             await s.flush()
         inv = await svc.create_draft(
@@ -48,9 +48,9 @@ async def _next(db) -> int:  # noqa: ANN001
 
 async def test_delete_unlinks_and_rolls_back_numbering(db, bank, settings, harness) -> None:
     a = await _issue(db, settings)
-    b = await _issue(db, settings, "500")
+    b = await _issue(db, settings, "500", client="Other Client Ltd")
     c = await _issue(db, settings)
-    await harness.send_raw(f'/dev_simulate_incoming X 200 "Client Ltd" {b.number}')
+    await harness.send_raw(f'/dev_simulate_incoming X 200 "Other Client Ltd" {b.number}')
     assert await _next(db) == 4
 
     async with db.session() as s:  # not the latest number: a gap is left, payment unlinked

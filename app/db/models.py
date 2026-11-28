@@ -367,6 +367,8 @@ class Invoice(Timestamped, Base):
     credited_invoice_id: Mapped[int | None] = mapped_column(Integer)  # plain int: no table rebuild
     # Sum of payments applied so far (partial payments); PAID once it reaches amount_gross.
     amount_paid: Mapped[Decimal | None] = mapped_column(Money)
+    # Settled without a bank payment (remainder closed, marked paid by hand); part of amount_paid.
+    amount_adjusted: Mapped[Decimal | None] = mapped_column(Money)
 
     __table_args__ = (UniqueConstraint("issuer_id", "number"),)
 

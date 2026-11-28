@@ -1094,6 +1094,164 @@ async def finance_link(request: Request, session: DB) -> Response:
     return redirect(back, f"Linked to invoice {invoice.number} ({state})", request)
 
 
+def _back(form: FormData, default: str = "/admin/finance") -> str:
+    back = f.text(form, "back") or default
+    return back if back.startswith("/admin/finance") else default
+
+
+@router.get("/finance/transfer/{transfer_id}")
+async def finance_transfer(request: Request, transfer_id: int, session: DB) -> Response:
+    from app.db.models import InvoiceStatus, PaymentMatch
+    from app.payments.matching import payer_matches
+
+    bt = await session.get(BankTransfer, transfer_id)
+    if bt is None or bt.company_id is None:
+        raise HTTPException(404)
+    company = await session.get(Company, bt.company_id)
+    match = await session.scalar(select(PaymentMatch).where(PaymentMatch.transfer_id == bt.id))
+    current = await session.get(Invoice, match.invoice_id) if match and match.invoice_id else None
+    rows = (
+        await session.execute(
+            select(Invoice, Counterparty)
+            .join(Counterparty, Counterparty.id == Invoice.counterparty_id)
+            .where(
+                Invoice.issuer_id == bt.company_id,
+                Invoice.currency == bt.currency,
+                Invoice.kind == "invoice",
+                Invoice.status.in_(
+                    (InvoiceStatus.APPROVED, InvoiceStatus.SENT, InvoiceStatus.PAID)
+                ),
+            )
+        )
+    ).all()
+    groups: dict[int, dict[str, Any]] = {}
+    for inv, client in rows:
+        g = groups.setdefault(
+            client.id,
+            {
+                "client": client,
+                "invoices": [],
+                "likely": payer_matches(client, bt.payer_name, bt.payer_account),
+            },
+        )
+        g["invoices"].append(inv)
+    for g in groups.values():
+        g["invoices"].sort(key=lambda i: (i.issue_date is None, i.issue_date, i.number or ""))
+        g["owed"] = sum((max(i.remaining, Decimal(0)) for i in g["invoices"]), Decimal(0))
+    ordered = sorted(groups.values(), key=lambda g: (not g["likely"], -g["owed"], g["client"].name))
+    return render(
+        request,
+        "finance_transfer.html",
+        bt=bt,
+        company=company,
+        match=match,
+        current=current,
+        groups=ordered,
+        back=request.query_params.get("back") or "/admin/finance",
+    )
+
+
+@router.post("/finance/transfer/{transfer_id}")
+async def finance_transfer_save(request: Request, transfer_id: int, session: DB) -> Response:
+    from app.payments import sync as psync
+
+    form = await posted(request)
+    bt = await session.get(BankTransfer, transfer_id)
+    if bt is None:
+        raise HTTPException(404)
+    here = f"/admin/finance/transfer/{bt.id}"
+    action = f.text(form, "action") or ""
+    try:
+        if action == "unlink":
+            await psync.unlink_transfer(session, bt, ACTOR)
+            msg = "Payment unlinked; the client's account was recalculated"
+        elif action == "dismiss":
+            if await _is_linked(session, bt):  # a wrong link: untie it first
+                await psync.unlink_transfer(session, bt, ACTOR)
+            await psync.dismiss_transfer(session, bt, ACTOR)
+            msg = "Marked as not an invoice payment"
+        else:
+            raw = f.text(form, "invoice") or ""
+            invoice = await session.get(Invoice, int(raw)) if raw.isdigit() else None
+            if invoice is None:
+                return redirect(here, "Choose an invoice", request)
+            await psync.link_transfer(session, bt, invoice, ACTOR, move=True)
+            msg = (
+                f"Linked to {invoice.number}. Applied to the client's invoices oldest first: "
+                f"{invoice.number} is now "
+                + ("paid" if invoice.status.value == "PAID" else f"{invoice.remaining:,.2f} due")
+            )
+        await session.commit()
+    except psync.LinkError as e:
+        await session.rollback()
+        return redirect(here, str(e), request)
+    return redirect(here, msg, request)
+
+
+async def _is_linked(session: DB, bt: BankTransfer) -> bool:
+    from app.db.models import PaymentMatch
+
+    return bool(
+        await session.scalar(
+            select(PaymentMatch.invoice_id).where(PaymentMatch.transfer_id == bt.id)
+        )
+    )
+
+
+@router.get("/finance/account")
+async def finance_account(request: Request, session: DB) -> Response:
+    from app.payments.accounts import AccountKey, load_account
+
+    qp = request.query_params
+    try:
+        key = AccountKey(
+            int(qp["issuer"]), int(qp["client"]), (qp.get("currency") or "EUR").upper()
+        )
+    except (KeyError, ValueError) as e:
+        raise HTTPException(404) from e
+    acc = await load_account(session, key)
+    company = await session.get(Company, key.issuer_id)
+    if company is None or acc.client is None:
+        raise HTTPException(404)
+    numbers = {i.id: i.number for i in acc.invoices}
+    return render(
+        request,
+        "finance_account.html",
+        acc=acc,
+        company=company,
+        numbers=numbers,
+        here=str(request.url.path) + "?" + str(request.url.query),
+    )
+
+
+@router.post("/finance/account/recalculate")
+async def finance_account_recalculate(request: Request, session: DB) -> Response:
+    from app.payments.accounts import AccountKey, recompute_account, recompute_all
+
+    form = await posted(request)
+    if f.text(form, "all"):
+        n = await recompute_all(session, ACTOR)
+        await session.commit()
+        return redirect(
+            "/admin/finance",
+            f"Applied payments oldest invoice first for {n} client account(s)",
+            request,
+        )
+    key = AccountKey(
+        int(f.text(form, "issuer") or 0),
+        int(f.text(form, "client") or 0),
+        (f.text(form, "currency") or "EUR").upper(),
+    )
+    acc = await recompute_account(session, key, ACTOR, "recalculated by hand")
+    await session.commit()
+    return redirect(
+        f"/admin/finance/account?issuer={key.issuer_id}&client={key.counterparty_id}"
+        f"&currency={key.currency}",
+        f"Recalculated: {acc.balance:,.2f} {key.currency} still owed",
+        request,
+    )
+
+
 @router.post("/finance/dismiss")
 async def finance_dismiss(request: Request, session: DB) -> Response:
     from app.payments import sync as psync

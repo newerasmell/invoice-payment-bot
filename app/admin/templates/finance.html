@@ -92,7 +92,9 @@
 </div>
 
 <div class="panel">
-  <div class="panel-head"><h2>Owed to us now</h2><span class="muted small">all open invoices, any date{% if open.partial %} · {{ open.partial }} partly paid{% endif %}</span></div>
+  <div class="panel-head"><h2>Owed to us now</h2>
+    <div class="actions"><span class="muted small">all open invoices, any date{% if open.partial %} · {{ open.partial }} partly paid{% endif %} · click a client for their account</span>
+      <form method="post" action="/admin/finance/account/recalculate" class="inline" onsubmit="return confirm('Re-apply every client\'s payments to their invoices oldest first?')">{{ csrf_input(csrf) }}<input type="hidden" name="all" value="1"><button class="btn secondary small" type="submit">Apply oldest first to all clients</button></form></div></div>
   {% if open.rows %}
   <div class="aging">
     {% for cur, b in open.by_bucket.items() %}
@@ -107,7 +109,7 @@
     {% for o in open.rows %}
     <tr>
       <td class="mono"><a href="/admin/invoices/{{ o.invoice.id }}/pdf" target="_blank">{{ o.invoice.number }}</a></td>
-      <td><span class="badge">{{ o.company }}</span> → {{ o.client }}</td>
+      <td><span class="badge">{{ o.company }}</span> → <a href="/admin/finance/account?issuer={{ o.invoice.issuer_id }}&client={{ o.invoice.counterparty_id }}&currency={{ o.invoice.currency }}">{{ o.client }}</a></td>
       <td class="r">{{ money(o.invoice.amount_gross) }}</td>
       <td class="r">{% if o.invoice.paid %}{{ money(o.invoice.paid) }}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="r"><b>{{ money(o.invoice.remaining, o.invoice.currency) }}</b></td>
@@ -162,8 +164,8 @@
         {% elif r.link == "review" %}<span class="badge warn">waiting for a decision</span>
         {% elif r.link == "pending" %}<span class="badge grey">{{ r.label }}</span>
         {% else %}<span class="badge grey">unmatched</span>{% endif %}
-        {% if r.link in ("review", "unmatched") and r.bt.direction.value == "incoming" %}
-        <form method="post" action="/admin/finance/dismiss" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="transfer" value="{{ r.bt.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="linkbtn small" type="submit" title="Fees, settlements, own transfers: stop suggesting and chasing it">not an invoice</button></form>
+        {% if r.bt.direction.value == "incoming" and r.bt.status == "processed" %}
+        <a class="linkbtn small" href="/admin/finance/transfer/{{ r.bt.id }}?back={{ back | urlencode }}">change…</a>
         {% endif %}
       </td>
     </tr>

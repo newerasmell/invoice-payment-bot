@@ -292,3 +292,48 @@ async def test_amount_paid_backfill(tmp_path: Path) -> None:
     with sqlite3.connect(db) as conn:
         rows = conn.execute("SELECT status, amount_paid FROM invoices ORDER BY id").fetchall()
         assert rows == [("PAID", 12000), ("SENT", None)]
+
+
+async def test_amount_adjusted_backfill(tmp_path: Path) -> None:
+    import asyncio
+
+    from alembic import command
+
+    from app.db.migrate import alembic_config
+
+    db = tmp_path / "m.db"
+    url = f"sqlite+aiosqlite:///{db}"
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "ea22293500a2")
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO companies (id, code, name, invoice_prefix, invoice_next_number,"
+            " default_currency, default_vat_rate, default_payment_terms_days, created_at,"
+            " updated_at) VALUES (1, 'X', 'X', '', 1, 'EUR', 20, 14, '2026-10-20', '2026-10-20')"
+        )
+        conn.execute(
+            "INSERT INTO counterparties (id, name, archived, created_at, updated_at)"
+            " VALUES (1, 'Client Ltd', 0, '2026-10-20', '2026-10-20')"
+        )
+        for i, paid in ((1, 12000), (2, 12000), (3, None)):
+            conn.execute(
+                "INSERT INTO invoices (id, number, issuer_id, counterparty_id, description,"
+                " amount_net, vat_rate, amount_vat, amount_gross, currency, status, source,"
+                " kind, amount_paid, created_at, updated_at) VALUES"
+                f" ({i}, '000000000{i}', 1, 1, '', 12000, 0, 0, 12000, 'EUR',"
+                f" '{'PAID' if paid else 'SENT'}', 'manual', 'invoice', {paid or 'NULL'},"
+                " '2026-10-20', '2026-10-20')"
+            )
+        # Invoice 1 was paid by a bank transfer of 119.50; invoice 2 was marked paid by hand.
+        conn.execute(
+            "INSERT INTO bank_transfers (id, provider, external_id, direction, status, amount,"
+            " currency, raw_json, created_at, updated_at) VALUES (1, 'mock', 'T1', 'incoming',"
+            " 'processed', 11950, 'EUR', '{}', '2026-10-20', '2026-10-20')"
+        )
+        conn.execute(
+            "INSERT INTO payment_matches (id, transfer_id, invoice_id, confidence, method,"
+            " created_at, updated_at) VALUES (1, 1, 1, 'HIGH', 'x', '2026-10-20', '2026-10-20')"
+        )
+    await upgrade_to_head(url)
+    with sqlite3.connect(db) as conn:
+        rows = conn.execute("SELECT id, amount_adjusted FROM invoices ORDER BY id").fetchall()
+        assert rows == [(1, 50), (2, 12000), (3, None)]
