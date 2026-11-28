@@ -47,6 +47,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bank = make_bank_provider(settings, db)
         app.state.db, app.state.bank = db, bank
         app.state.parser = getattr(app.state, "parser", None) or make_parser(settings)
+        async with db.session() as s:
+            from app.payments.accounts import ensure_initialized
+
+            await ensure_initialized(s)
+        from app.payments.history import HistoryState, history_forever
+
+        app.state.history = HistoryState()
         polling: asyncio.Task[None] | None = None
         bot = None
         if settings.telegram_bot_token:
@@ -68,6 +75,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         poller: asyncio.Task[None] | None = None
         if settings.poll_enabled:
             poller = asyncio.create_task(poll_forever(settings, db, bank, bot))
+        history: asyncio.Task[None] | None = None
+        if settings.history_auto and settings.poll_enabled:
+            history = asyncio.create_task(history_forever(settings, db, bank, app.state.history))
         inbox: asyncio.Task[None] | None = None
         if settings.imap_enabled and settings.imap_mailboxes():
             from app.inbox.service import inbox_forever
@@ -79,7 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            for task in (poller, reminders, inbox):
+            for task in (poller, reminders, inbox, history):
                 if task:
                     task.cancel()
                     with suppress(asyncio.CancelledError):

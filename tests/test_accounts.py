@@ -214,3 +214,61 @@ def test_admin_payment_and_account_pages(web) -> None:  # noqa: ANN001, F811
     c.post(f"/admin/finance/transfer/{bt.id}", data={"csrf": token, "action": "dismiss"})
     db.expire_all()
     assert db.scalar(select(PaymentMatch.method)) == "dismissed"
+
+
+async def test_ignored_payer_is_filed_silently(harness: BotHarness, db, settings) -> None:
+    from aiogram.methods import SendMessage
+
+    from app.db.models import PaymentMatch
+    from app.payments.reconcile import ignore_payer
+
+    calls = await harness.send_raw(
+        '/dev_simulate_incoming X 2850.32 "PAYABL. (UK) LIMITED" Settl 1'
+    )
+    assert any("Which invoice" in (getattr(c, "text", "") or "") for c in calls)
+    async with db.session() as s:
+        x = await s.scalar(select(Company.id).where(Company.code == "X"))
+        assert await ignore_payer(s, x, "Payabl (UK) Limited", "admin:web") == 1  # existing one
+        await s.commit()
+    calls = await harness.send_raw(
+        '/dev_simulate_incoming X 2014.24 "PAYABL. (UK) LIMITED" Settl 2'
+    )
+    assert not [c for c in calls if isinstance(c, SendMessage) and "Received" in c.text]
+    assert not any("Which invoice" in (getattr(c, "text", "") or "") for c in calls)
+    async with db.session() as s:
+        methods = (await s.scalars(select(PaymentMatch.method))).all()
+        assert methods == ["dismissed", "dismissed"]
+
+
+async def test_startup_applies_oldest_first_once(db, bank, settings) -> None:
+    from app.payments.accounts import ensure_initialized
+    from app.payments.history import needed_since
+
+    invs = await _invoices(db, settings, ["100", "200"])
+    async with db.session() as s:  # an old-style record: the newer invoice got the money
+        inv = await s.get(Invoice, invs[1].id)
+        inv.amount_paid, inv.status = Decimal("200.00"), InvoiceStatus.PAID
+        t = BankTransfer(
+            provider="mock",
+            external_id="old",
+            direction=psync.TransferDirection.INCOMING,
+            status="processed",
+            amount=Decimal("200"),
+            currency="EUR",
+            company_id=inv.issuer_id,
+            raw_json={},
+        )
+        s.add(t)
+        await s.flush()
+        from app.db.models import MatchConfidence, PaymentMatch
+
+        s.add(
+            PaymentMatch(
+                transfer_id=t.id, invoice_id=inv.id, confidence=MatchConfidence.HIGH, method="x"
+            )
+        )
+        await s.commit()
+        assert await ensure_initialized(s) == 1
+        assert await ensure_initialized(s) == 0  # once only
+    assert [st for st, _ in await _state(db, invs)] == ["PAID", "APPROVED"]
+    assert await needed_since(db) == date(2026, 6, 1) - timedelta(days=7)

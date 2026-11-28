@@ -256,7 +256,8 @@ async def process_transfer(
         )
     if bt.direction != TransferDirection.INCOMING or bt.company_id is None:
         return []
-    events = [await _match(session, bt)]
+    matched = await _match(session, bt)
+    events = [matched] if matched else []
     if settings is not None:
         for d in await run_receipt_rules(session, settings, bt):
             events.append(PaymentEvent("rule_draft", bt.id, bt.company_id, rule_draft=d))
@@ -269,7 +270,21 @@ async def process_transfer(
     return events
 
 
-async def _match(session: AsyncSession, bt: BankTransfer) -> PaymentEvent:
+async def _match(session: AsyncSession, bt: BankTransfer) -> PaymentEvent | None:
+    from app.payments.reconcile import is_ignored
+
+    if await is_ignored(session, bt.company_id, bt.payer_name):
+        session.add(
+            PaymentMatch(transfer_id=bt.id, confidence=MatchConfidence.LOW, method="dismissed")
+        )
+        audit(
+            session,
+            "system",
+            "transfer.dismissed",
+            f"transfer:{bt.id}",
+            {"reason": "ignored payer", "payer": bt.payer_name},
+        )
+        return None  # filed silently: nobody is asked about it
     candidates = await open_candidates(session, bt.company_id)
     result = match_transfer(
         bt.amount, bt.currency, bt.reference, bt.payer_name, bt.payer_account, candidates

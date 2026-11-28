@@ -177,3 +177,17 @@ async def count_payments(session: AsyncSession, invoice_id: int) -> int:
         )
         or 0
     )
+
+
+async def ensure_initialized(session: AsyncSession) -> int:
+    """Apply oldest-first once to accounts recorded before this rule existed (startup)."""
+    from app.db.models import AuditLog
+
+    if await session.scalar(
+        select(AuditLog.id).where(AuditLog.action == "accounts.initialized").limit(1)
+    ):
+        return 0
+    n = await recompute_all(session, "system", None)
+    audit(session, "system", "accounts.initialized", None, {"accounts": n})
+    await session.commit()
+    return n

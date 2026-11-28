@@ -360,6 +360,16 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
 - Admin: `/admin/finance/transfer/<id>` (tie / move / unlink / not an invoice),
   `/admin/finance/account?issuer&client&currency`, "Apply oldest first to all clients".
 - Fixed: Paynetics `GET /accounts/{account}` returns `data` as a list in production.
+- Startup applies oldest-first once (`accounts.ensure_initialized`, AuditLog
+  `accounts.initialized`).
+- Bank history is fetched one day at a time (`provider.transfers_on_day`); every finished day is
+  stored in `BankDay`, so loads resume after restarts and never repeat a day.
+  `history.history_forever` (every `HISTORY_CHECK_SECONDS`, `HISTORY_AUTO`) keeps it covering a
+  week before the oldest issued invoice (≤ 1 year); days inside the polling window are left to
+  the poller.
+- `IgnoredPayer` (per company, normalised name): "Not an invoice → always for this payer";
+  `sync._match` files their payments silently as dismissed; refused for payers that are clients
+  with invoices.
 
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a

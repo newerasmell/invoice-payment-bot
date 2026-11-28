@@ -140,13 +140,14 @@ async def test_history_is_recorded_not_acted_on(db, bank, settings) -> None:
             await s.commit()
     state = HistoryState()
     await load_history(db, bank, settings, date.today() - timedelta(days=120), state)
-    assert (state.seen, state.added, state.error, state.running) == (2, 2, None, False)
+    # Only finished days are loaded; today's transfer is left to the poller.
+    assert (state.seen, state.added, state.error, state.running) == (1, 1, None, False)
+    assert state.days_done == state.days_total > 100
     async with db.session() as s:
-        rows = (await s.scalars(select(BankTransfer).order_by(BankTransfer.booked_at))).all()
-        assert rows[0].processed_at is not None  # 90 days old: history only
-        assert rows[1].processed_at is None  # recent: left to the poller
+        [old] = (await s.scalars(select(BankTransfer))).all()
+        assert old.processed_at is not None  # 90 days old: history only
         assert await s.scalar(select(func.count(PaymentMatch.id))) == 0
         assert await s.scalar(select(func.count(RuleRun.id))) == 0
-    # Loading again adds nothing new.
+    # Loading again fetches nothing: every day is remembered (also across restarts).
     await load_history(db, bank, settings, date.today() - timedelta(days=120), state)
-    assert (state.seen, state.added) == (2, 0)
+    assert (state.days_total, state.seen, state.added) == (0, 0, 0)

@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     reminder_check_seconds: int = 3600
     reminder_repeat_hours: int = 24
     instruction_timeout_hours: int = 48
+    # Bank history: fetched automatically back to the oldest issued invoice (≤ 1 year).
+    history_auto: bool = True
+    history_check_seconds: int = 6 * 3600
+
     # Supplier invoices by email (Flow D): per-company IMAP_<CODE>_* variables.
     imap_enabled: bool = True
     imap_poll_seconds: int = 300

@@ -263,6 +263,17 @@ class PayneticsProvider:
                     seen.setdefault(t.external_id, t)
         return list(seen.values())
 
+    async def transfers_on_day(self, day: date) -> list[Transfer]:
+        """Every company's transfers of one calendar day (history loading, one day at a time)."""
+        seen: dict[str, Transfer] = {}
+        for code, client in self.clients.items():
+            ours = self.accounts_by_code.get(code, set())
+            for raw in await client.transfers_on(day):
+                if raw.get("transferId"):
+                    t = parse_transfer(raw, code, ours)
+                    seen.setdefault(t.external_id, t)
+        return list(seen.values())
+
     async def get_transfer_views(self, transfer_id: str) -> list[Transfer]:
         """Every company's view of a bank transfer id (two for transfers between us)."""
         views = []

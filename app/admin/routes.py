@@ -1062,6 +1062,8 @@ async def finance(request: Request, session: DB) -> Response:
         history=_history_state(request),
         csv_query=query,
         tips=await suggestions.build(session, _date.today(), company_id),
+        ignored=await _ignored_payers(session),
+        days_known=await _days_known(request, session),
         today=_date.today(),
         back=str(request.url.path) + ("?" + str(request.url.query) if request.url.query else ""),
     )
@@ -1170,6 +1172,13 @@ async def finance_transfer_save(request: Request, transfer_id: int, session: DB)
                 await psync.unlink_transfer(session, bt, ACTOR)
             await psync.dismiss_transfer(session, bt, ACTOR)
             msg = "Marked as not an invoice payment"
+            if f.checkbox(form, "always") and bt.payer_name:
+                from app.payments.reconcile import ignore_payer
+
+                n = await ignore_payer(session, bt.company_id, bt.payer_name, ACTOR)
+                msg = f"{bt.payer_name} is never an invoice payment from now on" + (
+                    f"; {n} more of its payments filed too" if n else ""
+                )
         else:
             raw = f.text(form, "invoice") or ""
             invoice = await session.get(Invoice, int(raw)) if raw.isdigit() else None
@@ -1249,6 +1258,22 @@ async def finance_account_recalculate(request: Request, session: DB) -> Response
         f"&currency={key.currency}",
         f"Recalculated: {acc.balance:,.2f} {key.currency} still owed",
         request,
+    )
+
+
+@router.post("/finance/ignored/{ignored_id}/delete")
+async def finance_ignored_delete(request: Request, ignored_id: int, session: DB) -> Response:
+    from app.db.models import IgnoredPayer
+
+    await posted(request)
+    row = await session.get(IgnoredPayer, ignored_id)
+    if row is None:
+        raise HTTPException(404)
+    await session.delete(row)
+    audit(session, ACTOR, "payer.unignored", f"company:{row.company_id}", {"payer": row.payer_name})
+    await session.commit()
+    return redirect(
+        "/admin/finance#history", f"{row.payer_name} will be asked about again", request
     )
 
 
@@ -1336,6 +1361,34 @@ async def finance_csv(request: Request, session: DB) -> Response:
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
+
+
+async def _ignored_payers(session: DB) -> list[tuple]:
+    from app.db.models import IgnoredPayer
+
+    return list(
+        (
+            await session.execute(
+                select(IgnoredPayer, Company.code)
+                .join(Company, Company.id == IgnoredPayer.company_id)
+                .order_by(Company.code, IgnoredPayer.payer_name)
+            )
+        ).all()
+    )
+
+
+async def _days_known(request: Request, session: DB) -> tuple:
+    from sqlalchemy import func as _func
+
+    from app.db.models import BankDay
+
+    return (
+        await session.execute(
+            select(_func.min(BankDay.day), _func.max(BankDay.day), _func.count(BankDay.id)).where(
+                BankDay.provider == request.app.state.bank.name
+            )
+        )
+    ).one()
 
 
 def _history_state(request: Request):  # noqa: ANN202

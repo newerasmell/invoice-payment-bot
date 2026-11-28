@@ -64,3 +64,76 @@ async def auto_reconcile(
         )
         out.append(Reconciled(bt, inv, inv.status.value == "PAID"))
     return out
+
+
+# --- payers that never pay invoices (card settlements, marketplace payouts) ---------------
+
+
+def payer_key(name: str | None) -> str:
+    from app.payments.matching import norm_company_name
+
+    return norm_company_name(name)
+
+
+async def is_ignored(session: AsyncSession, company_id: int | None, payer: str | None) -> bool:
+    from app.db.models import IgnoredPayer
+
+    key = payer_key(payer)
+    if not key or company_id is None:
+        return False
+    return bool(
+        await session.scalar(
+            select(IgnoredPayer.id).where(
+                IgnoredPayer.company_id == company_id, IgnoredPayer.payer_key == key
+            )
+        )
+    )
+
+
+async def ignore_payer(session: AsyncSession, company_id: int, payer: str, actor: str) -> int:
+    """Remember the payer and file its unlinked payments as not an invoice; returns how many."""
+    from app.audit import audit
+    from app.db.models import Counterparty, IgnoredPayer
+    from app.payments.matching import payer_matches
+    from app.payments.sync import LinkError
+
+    key = payer_key(payer)
+    if not key:
+        return 0
+    clients = (
+        await session.scalars(
+            select(Counterparty)
+            .join(Invoice, Invoice.counterparty_id == Counterparty.id)
+            .where(Invoice.issuer_id == company_id)
+            .distinct()
+        )
+    ).all()
+    if any(payer_matches(c, payer, None) for c in clients):
+        raise LinkError(
+            f"{payer} is a client with invoices, so its payments can't be ignored for good"
+        )
+    if not await is_ignored(session, company_id, payer):
+        session.add(
+            IgnoredPayer(company_id=company_id, payer_key=key, payer_name=payer, created_by=actor)
+        )
+        audit(session, actor, "payer.ignored", f"company:{company_id}", {"payer": payer})
+        await session.flush()
+    return await dismiss_ignored(session, company_id)
+
+
+async def dismiss_ignored(session: AsyncSession, company_id: int | None = None) -> int:
+    from app.db.models import IgnoredPayer
+    from app.payments.sync import dismiss_transfer
+
+    q = select(IgnoredPayer)
+    if company_id:
+        q = q.where(IgnoredPayer.company_id == company_id)
+    ignored = {(p.company_id, p.payer_key) for p in (await session.scalars(q)).all()}
+    if not ignored:
+        return 0
+    n = 0
+    for bt in await unlinked_incoming(session, company_id):
+        if (bt.company_id, payer_key(bt.payer_name)) in ignored:
+            await dismiss_transfer(session, bt, "system (ignored payer)")
+            n += 1
+    return n

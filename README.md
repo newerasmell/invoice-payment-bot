@@ -102,8 +102,11 @@ from code: transfers are executed by a human in the bank panel. See `CLAUDE.md` 
   invoice passes the money on, and what is unpaid always sits on the latest invoices.
   Finance → click a client → their account (invoiced, received, still owed, every payment).
   Finance → transfers → **change…** on any received payment: tie it to an invoice, move it to
-  another client, unlink it, or mark it as not an invoice payment. **Apply oldest first to all
-  clients** re-applies everything after a cleanup.
+  another client, unlink it, or mark it as not an invoice payment ("always for this payer" for
+  card settlements and marketplace payouts). **Apply oldest first to all clients** re-applies
+  everything after a cleanup.
+- **Bank history (automatic):** loaded back to a week before the oldest issued invoice (up to a
+  year), one day at a time; every checked day is remembered, so restarts never fetch it again.
 - **Credit notes (done):** `/credit <invoice number> [reason]` drafts a credit note for the full
   amount (negative lines, same parties as the invoice) with Approve / Reject. Approval gives it
   the next number in the issuer's series and cancels the invoice (a PAID one stays PAID; the

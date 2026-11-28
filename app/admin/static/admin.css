@@ -149,3 +149,7 @@ table.import tr.warn-row td { border-top: 0; padding-top: 0; }
 .pick-amt { text-align: right; font-variant-numeric: tabular-nums; }
 .kpi-owed { border-color: #fecdca; }
 @media (max-width: 640px) { .pick-item { grid-template-columns: 20px 1fr auto; } .pick-item .muted, .pick-amt { display: none; } .pay-state { text-align: left; } }
+.progress { height: 6px; background: #d1fadf; border-radius: 3px; margin: 8px 0; overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--ok); }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 4px 3px 6px; font-size: 13px; background: #fff; }
+.dismiss-form { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }

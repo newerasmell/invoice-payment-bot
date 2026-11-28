@@ -2,7 +2,7 @@
 
 import secrets
 import string
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -91,6 +91,15 @@ class MockBankProvider:
         q = select(MockBankTransfer).where(MockBankTransfer.created >= since)
         if direction:
             q = q.where(MockBankTransfer.transfer_type == direction)
+        async with self.db.session() as s:
+            rows = (await s.scalars(q.order_by(MockBankTransfer.created))).all()
+        return [_to_transfer(r) for r in rows]
+
+    async def transfers_on_day(self, day: date) -> list[Transfer]:
+        start = datetime.combine(day, time.min, UTC)
+        q = select(MockBankTransfer).where(
+            MockBankTransfer.created >= start, MockBankTransfer.created < start + timedelta(days=1)
+        )
         async with self.db.session() as s:
             rows = (await s.scalars(q.order_by(MockBankTransfer.created))).all()
         return [_to_transfer(r) for r in rows]

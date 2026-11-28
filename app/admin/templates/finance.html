@@ -176,22 +176,34 @@
   {% else %}<div class="empty">No transfers in this period{% if not history.finished %}. Older transfers appear after loading the bank history below{% endif %}.</div>{% endif %}
 </div>
 
-<div class="panel">
+<div class="panel" id="history">
   <h2>Bank history</h2>
-  <p class="small muted" style="margin-top:0">The bot follows the last few days automatically. To see older periods, load the history from Paynetics (up to one year back). Older payments are only recorded: they don't trigger rules or notifications.</p>
+  <p class="small muted" style="margin-top:0">The bot loads the history by itself back to the oldest issued invoice (up to a year) and remembers every day it has checked, so nothing is fetched twice, also after a restart. Old payments are only recorded and reconciled by invoice number; they don't trigger rules or notifications.
+  {% if days_known[2] %}<br>Checked: <b>{{ days_known[0].strftime("%d.%m.%Y") }} – {{ days_known[1].strftime("%d.%m.%Y") }}</b> ({{ days_known[2] }} days).{% endif %}</p>
   {% if history.running %}
-    <div class="flash">Loading since {{ history.since.strftime("%d.%m.%Y") }}… {{ history.seen }} transfers so far. Refresh the page in a minute.</div>
+    <div class="flash">{{ "Loading automatically" if history.automatic else "Loading" }} since {{ history.since.strftime("%d.%m.%Y") }}: day {{ history.days_done }} of {{ history.days_total }}, {{ history.seen }} transfers so far.
+      <div class="progress"><span style="width:{{ (100 * history.days_done / history.days_total) | round | int if history.days_total else 0 }}%"></span></div>
+      Refresh the page to follow it.</div>
   {% else %}
     {% if history.finished %}
-      {% if history.error %}<div class="alert">Loading failed: {{ history.error }}</div>
-      {% else %}<div class="flash">Loaded since {{ history.since.strftime("%d.%m.%Y") }}: {{ history.seen }} transfers, {{ history.added }} new{% if history.reconciled %}, {{ history.reconciled }} matched to invoices by their number{% endif %}.</div>{% endif %}
+      {% if history.error %}<div class="alert">Loading stopped: {{ history.error }}. It continues from the same day next time.</div>
+      {% elif history.days_total %}<div class="flash">Loaded {{ history.days_done }} day(s) since {{ history.since.strftime("%d.%m.%Y") }}: {{ history.seen }} transfers, {{ history.added }} new{% if history.reconciled %}, {{ history.reconciled }} matched to invoices by their number{% endif %}.</div>{% endif %}
     {% endif %}
     <form method="post" action="/admin/finance/history" class="actions">
       {{ csrf_input(csrf) }}
-      <label class="small" for="since">Load since</label>
+      <label class="small" for="since">Load earlier, since</label>
       <input type="date" id="since" name="since" value="{{ period.start.isoformat() }}" style="width:180px">
       <button class="btn secondary small" type="submit">Load bank history</button>
     </form>
+  {% endif %}
+  {% if ignored %}
+  <h3 style="margin:18px 0 6px;font-size:14px">Never an invoice payment</h3>
+  <div class="actions">
+  {% for p, code in ignored %}
+    <span class="chip"><span class="badge">{{ code }}</span> {{ p.payer_name }}
+      <form method="post" action="/admin/finance/ignored/{{ p.id }}/delete" class="inline">{{ csrf_input(csrf) }}<button class="linkbtn small" type="submit" title="Ask about its payments again">×</button></form></span>
+  {% endfor %}
+  </div>
   {% endif %}
 </div>
 {% endblock %}

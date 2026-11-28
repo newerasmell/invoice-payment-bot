@@ -455,6 +455,35 @@ class BankTransfer(Timestamped, Base):
     __table_args__ = (UniqueConstraint("provider", "external_id"),)
 
 
+class BankDay(Base):
+    """A day of bank transfers already fetched in full (history loading), so restarts and
+    later loads never fetch it again."""
+
+    __tablename__ = "bank_days"
+    __table_args__ = (UniqueConstraint("provider", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    day: Mapped[date] = mapped_column(Date)
+    transfers: Mapped[int] = mapped_column(Integer, default=0)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class IgnoredPayer(Base):
+    """Money from this payer to this company is never an invoice payment (card settlements,
+    marketplace payouts): it is filed as "not an invoice" without asking anyone."""
+
+    __tablename__ = "ignored_payers"
+    __table_args__ = (UniqueConstraint("company_id", "payer_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(Integer)
+    payer_key: Mapped[str] = mapped_column(String(255))  # normalised name
+    payer_name: Mapped[str] = mapped_column(String(255))
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class PaymentMatch(Timestamped, Base):
     """How an incoming transfer was tied to an invoice. One row per transfer; invoice_id is
     None while waiting for a human decision or when marked as not an invoice payment."""

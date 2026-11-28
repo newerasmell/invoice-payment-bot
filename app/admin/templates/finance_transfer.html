@@ -29,7 +29,10 @@
         <form method="post" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="action" value="unlink"><button class="btn secondary small" type="submit" onclick="return confirm('Untie this payment from {{ current.number }}?')">Unlink</button></form>
         {% endif %}
         {% if bt.direction.value == "incoming" and not (match and match.method == "dismissed") %}
-        <form method="post" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="action" value="dismiss"><button class="btn secondary small" type="submit">Not an invoice</button></form>
+        <form method="post" class="inline dismiss-form">{{ csrf_input(csrf) }}<input type="hidden" name="action" value="dismiss">
+          <button class="btn secondary small" type="submit">Not an invoice</button>
+          {% if bt.payer_name %}<label class="check small"><input type="checkbox" name="always" value="1"> always for {{ bt.payer_name }}</label>{% endif %}
+        </form>
         {% endif %}
       </div>
     </div>
