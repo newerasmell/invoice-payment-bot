@@ -688,3 +688,36 @@ class RecurringInvoice(Timestamped, Base):
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(String(128))
+
+
+class TenantStatus(StrEnum):
+    DEPLOYING = "deploying"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    FAILED = "failed"
+
+
+class Tenant(Timestamped, Base):
+    """A customer's own Ledgerhand instance (our console only): one Render web service with
+    its own disk, database and subdomain."""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    slug: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    contact_email: Mapped[str | None] = mapped_column(String(255))
+    plan: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[TenantStatus] = mapped_column(
+        _enum(TenantStatus), default=TenantStatus.DEPLOYING
+    )
+    render_service_id: Mapped[str | None] = mapped_column(String(64))
+    service_url: Mapped[str | None] = mapped_column(String(255))
+    dashboard_url: Mapped[str | None] = mapped_column(String(255))
+    domain: Mapped[str | None] = mapped_column(String(255))
+    domain_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    setup_code: Mapped[str | None] = mapped_column(Text)  # encrypted; until the owner exists
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(128))

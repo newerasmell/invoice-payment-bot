@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Console{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Customers</h1><p class="sub">Every customer gets their own Ledgerhand: their own server, database, keys and address. Their data never comes through here.</p></div>
+  <div class="actions">
+    <a class="btn secondary" href="/admin/console/settings"><svg class="i"><use href="#i-gear"/></svg>Settings</a>
+    {% if cfg.ready %}<a class="btn" href="/admin/console/new"><svg class="i"><use href="#i-plus"/></svg>New customer</a>{% endif %}
+  </div>
+</div>
+{% if not cfg.ready %}
+<div class="panel"><div class="empty-state">
+  <b>Connect Render first.</b><br>Add a Render API key (Render → Account settings → API keys) so the console can create instances.
+  <br><a class="btn" href="/admin/console/settings">Open settings</a></div></div>
+{% else %}
+<div class="kpis">
+  {% for key, label in (("active", "Active"), ("deploying", "Setting up"), ("suspended", "Suspended"), ("failed", "Failed")) %}
+  <div class="kpi"><div class="kpi-label">{{ label }}</div><div class="kpi-value"><span class="num">{{ counts.get(key, 0) }}</span></div></div>
+  {% endfor %}
+</div>
+<div class="panel flush">
+  {% if tenants %}
+  <table class="list stack-sm">
+    <thead><tr><th>Customer</th><th>Address</th><th>Plan</th><th>Status</th><th>Created</th></tr></thead>
+    <tbody>
+    {% for t in tenants %}
+    <tr data-href="/admin/console/{{ t.id }}">
+      <td><a href="/admin/console/{{ t.id }}" style="color:inherit"><b>{{ t.name }}</b></a>{% if t.contact_email %}<div class="small muted">{{ t.contact_email }}</div>{% endif %}</td>
+      <td class="mono" data-label="Address">{{ t.domain or t.service_url or "–" }}</td>
+      <td data-label="Plan">{{ t.plan or "–" }}</td>
+      <td data-label="Status"><span class="badge {{ {'active': 'ok', 'deploying': 'blue', 'suspended': 'grey', 'failed': 'err'}[t.status.value] }}">{{ {'active': 'active', 'deploying': 'setting up', 'suspended': 'suspended', 'failed': 'failed'}[t.status.value] }}</span>{% if t.last_error %} <span class="badge warn" title="{{ t.last_error }}">!</span>{% endif %}</td>
+      <td class="small" data-label="Created">{{ t.created_at.strftime("%d.%m.%Y") }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state">No customers yet.<br><a class="btn" href="/admin/console/new">Create the first instance</a></div>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

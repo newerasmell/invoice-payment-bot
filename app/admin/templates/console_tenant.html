@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, post_button %}
+{% block title %}{{ t.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/console">Customers</a> /</div>
+<div class="page-head">
+  <div><h1>{{ t.name }} <span class="badge {{ {'active': 'ok', 'deploying': 'blue', 'suspended': 'grey', 'failed': 'err'}[t.status.value] }}" style="vertical-align:middle">{{ {'active': 'active', 'deploying': 'setting up', 'suspended': 'suspended', 'failed': 'failed'}[t.status.value] }}</span></h1>
+    <p class="sub">{{ t.contact_email or "no contact email" }}{% if t.plan %} · {{ t.plan }}{% endif %} · created {{ t.created_at.strftime("%d.%m.%Y") }}</p></div>
+  <div class="actions">
+    {{ post_button("/admin/console/%d/refresh" % t.id, "Check status", csrf, "btn secondary") }}
+    {% if t.domain %}<a class="btn" href="https://{{ t.domain }}/admin" target="_blank" rel="noopener">Open</a>{% elif t.service_url %}<a class="btn" href="{{ t.service_url }}/admin" target="_blank" rel="noopener">Open</a>{% endif %}
+  </div>
+</div>
+{% if t.last_error %}<div class="note">{{ t.last_error }}</div>{% endif %}
+<div class="split">
+  <div>
+    <div class="panel">
+      <h2>1 · Address (DNS)</h2>
+      {% if t.domain and cname %}
+      <p class="small" style="margin-top:-4px">In Hostinger → Domains → {{ cfg.base_domain }} → DNS / Nameservers, add:</p>
+      <table class="kv"><tr><th>Type</th><td class="mono">CNAME</td></tr><tr><th>Name</th><td class="mono">{{ t.slug }}</td></tr><tr><th>Target</th><td class="mono">{{ cname }}</td></tr><tr><th>TTL</th><td class="mono">3600 (default)</td></tr></table>
+      <p class="small muted">Status: {% if t.domain_verified %}<span class="badge ok">works</span>{% else %}<span class="badge warn">waiting for DNS</span> – press <i>Check status</i> after adding it (DNS can take up to an hour).{% endif %}</p>
+      {% elif t.service_url %}<p class="small">No custom domain: the customer uses <span class="mono">{{ t.service_url }}</span>.</p>
+      {% else %}<p class="small muted">Render has not returned an address yet.</p>{% endif %}
+    </div>
+    <div class="panel">
+      <h2>2 · First sign-in for the customer</h2>
+      {% if code %}
+      <p class="small" style="margin-top:-4px">Send the customer this link and setup code (by phone or a separate message). They create their owner account with it; after that the code no longer works.</p>
+      <table class="kv">
+        <tr><th>Link</th><td class="mono">{{ ("https://" ~ t.domain) if t.domain else t.service_url }}/admin/setup</td></tr>
+        <tr><th>Setup code</th><td><span class="mono" id="code" style="filter:blur(5px);cursor:pointer" onclick="this.style.filter='none'" title="Click to show">{{ code }}</span></td></tr>
+      </table>
+      <div class="actions" style="margin-top:10px">{{ post_button("/admin/console/%d/forget-code" % t.id, "Forget the code here", csrf, "btn ghost small", "Remove the setup code from the console? Do this once the customer has signed in.") }}</div>
+      {% else %}<p class="small muted">The setup code is no longer kept here.</p>{% endif %}
+    </div>
+    <div class="panel">
+      <h2>3 · What the customer does next</h2>
+      <ol class="small" style="margin:0;padding-left:18px;line-height:1.8">
+        <li>Signs in, turns on two-step sign-in.</li>
+        <li>Settings: their Telegram bot token, Claude key, bank keys (Paynetics) per company.</li>
+        <li>Companies: their company profile and bank account; Team: invites people to the bot.</li>
+        <li>Turns off dry run when they are ready to send real invoices.</li>
+      </ol>
+    </div>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>Render</h2>
+      <table class="kv small">
+        <tr><th>Service</th><td class="mono">{{ t.render_service_id or "–" }}</td></tr>
+        <tr><th>Address</th><td class="mono">{{ t.service_url or "–" }}</td></tr>
+        <tr><th>Checked</th><td>{{ t.last_checked_at.strftime("%d.%m.%Y %H:%M") if t.last_checked_at else "never" }}</td></tr>
+      </table>
+      <div class="actions" style="margin-top:12px">
+        {% if t.dashboard_url %}<a class="btn secondary small" href="{{ t.dashboard_url }}" target="_blank" rel="noopener">Open in Render</a>{% endif %}
+        {% if t.status.value == "suspended" %}{{ post_button("/admin/console/%d/resume" % t.id, "Resume", csrf, "btn secondary small") }}
+        {% elif t.render_service_id %}{{ post_button("/admin/console/%d/suspend" % t.id, "Suspend", csrf, "btn danger small", "Suspend this customer's instance? Their app stops until you resume it; data is kept.") }}{% endif %}
+      </div>
+    </div>
+    <form method="post" action="/admin/console/{{ t.id }}/notes" class="panel">
+      {{ csrf_input(csrf) }}
+      <h2>Notes</h2>
+      <div class="field"><label for="f-email">Contact email</label><input id="f-email" type="email" name="contact_email" value="{{ t.contact_email or '' }}"></div>
+      <div class="field" style="margin-top:10px"><label for="f-plan">Plan</label><input id="f-plan" type="text" name="plan" value="{{ t.plan or '' }}"></div>
+      <div class="field" style="margin-top:10px"><label for="f-notes">Notes</label><textarea id="f-notes" name="notes">{{ t.notes or '' }}</textarea></div>
+      <div class="actions" style="margin-top:10px"><button class="btn secondary small" type="submit">Save</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

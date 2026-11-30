@@ -72,8 +72,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .nav .search-btn:hover { border-color: var(--line-2); }
 .kbd { margin-left: auto; font-size: 11px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-family: var(--font); }
 .nav-group { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
-  color: var(--faint); padding: 14px 8px 4px; }
-.nav a { display: flex; align-items: center; gap: 9px; color: var(--text-2); padding: 6px 8px;
+  color: var(--faint); padding: 12px 8px 3px; }
+.nav a { display: flex; align-items: center; gap: 9px; color: var(--text-2); padding: 5px 8px; font-size: 13.5px;
   border-radius: var(--radius-sm); font-weight: 500; }
 .nav a svg.i { color: var(--faint); }
 .nav a:hover { background: var(--hover); color: var(--text); text-decoration: none; }
@@ -84,7 +84,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .avatar { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text);
   display: grid; place-items: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
 .nav form { margin: 0; }
-.nav .linkbtn { display: flex; align-items: center; gap: 9px; width: 100%; color: var(--muted); padding: 6px 8px;
+.nav .linkbtn { display: flex; align-items: center; gap: 9px; width: 100%; color: var(--muted); padding: 5px 8px; font-size: 13.5px;
   border-radius: var(--radius-sm); font-weight: 500; text-align: left; }
 .nav .linkbtn:hover { background: var(--hover); color: var(--text); }
 .topbar { display: none; }

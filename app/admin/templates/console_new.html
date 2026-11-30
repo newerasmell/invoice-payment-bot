@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field %}
+{% block title %}New customer{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/console">Customers</a> /</div>
+<div class="page-head"><div><h1>New customer</h1>
+  <p class="sub">Creates a new Render web service (paid instance with a 1 GB disk, billed to your Render account), its address and a one-time setup code for the customer's first login.</p></div></div>
+{% if errors.get('_') %}<div class="alert">{{ errors['_'] }}</div>{% elif errors %}<div class="alert">Please fix the highlighted fields.</div>{% endif %}
+<form method="post" class="panel" style="max-width:760px">
+  {{ csrf_input(csrf) }}
+  <div class="form-grid">
+    {{ field("name", "Customer", values.get("name"), errors, required=true, hint="Company name, for us") }}
+    {{ field("slug", "Short name (address)", values.get("slug"), errors, required=true, hint=("Their address: <name>." ~ (cfg.base_domain or "your domain")), attrs='pattern="[a-z0-9-]{2,30}" autocapitalize="off"') }}
+    {{ field("contact_email", "Contact email", values.get("contact_email"), errors, type="email") }}
+    {{ field("plan", "Plan", values.get("plan"), errors, hint="Starter, Business… (for us)") }}
+  </div>
+  <div class="actions" style="margin-top:18px">
+    <button class="btn" type="submit" onclick="this.disabled=true;this.textContent='Creating…';this.form.submit()">Create instance</button>
+    <a class="btn secondary" href="/admin/console">Cancel</a>
+  </div>
+</form>
+{% endblock %}

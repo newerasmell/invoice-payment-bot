@@ -66,6 +66,9 @@
     <a href="/admin/settings" class="{{ 'active' if section == 'settings' }}"><svg class="i"><use href="#i-gear"/></svg>Settings</a>
     <a href="/admin/users" class="{{ 'active' if section == 'users' }}"><svg class="i"><use href="#i-shield"/></svg>Users</a>
     <a href="/admin/backups" class="{{ 'active' if section == 'backups' }}"><svg class="i"><use href="#i-bank"/></svg>Backups</a>
+    {% if request.app.state.settings.console_enabled %}
+    <a href="/admin/console" class="{{ 'active' if section == 'console' }}"><svg class="i"><use href="#i-building"/></svg>Customers</a>
+    {% endif %}
     {% endif %}
     <div class="nav-foot">
       <a href="/admin/account" class="me {{ 'active' if section == 'account' }}"><span class="avatar">{{ ((me.name if me else "A") or "A")[:1] | upper }}</span>{{ me.name if me else "My account" }}</a>

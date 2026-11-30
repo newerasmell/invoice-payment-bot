@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     backups_enabled: bool = True
     backup_dir: Path | None = None  # default: "backups" next to the database file
     backup_keep: int = 14
+    # Our control console (create customer instances on Render). Customer instances are
+    # created with CONSOLE_ENABLED=false.
+    console_enabled: bool = True
 
     # Bank
     bank_provider: BankProviderName = BankProviderName.MOCK

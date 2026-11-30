@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% block title %}Console settings{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/console">Customers</a> /</div>
+<div class="page-head"><div><h1>Console settings</h1><p class="sub">How new customer instances are created on Render. The API key is stored encrypted and never shown again.</p></div></div>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+{% if owners is not none %}<div class="flash">The key works. Workspaces: {% for o in owners %}<b>{{ o.name }}</b> <span class="mono small">{{ o.id }}</span>{{ ", " if not loop.last }}{% endfor %}</div>{% endif %}
+<form method="post" class="panel" style="max-width:760px">
+  {{ csrf_input(csrf) }}
+  <div class="form-grid">
+  {% for key, label, kind, help in fields %}
+    <div class="field {{ 'full' if key in ('api_key', 'repo') }}"><label for="f-{{ key }}">{{ label }}</label>
+      {% if kind == "secret" %}
+      <input id="f-{{ key }}" type="password" name="{{ key }}" autocomplete="off" placeholder="{{ 'saved · leave empty to keep it' if cfg.api_key else 'rnd_…' }}">
+      {% else %}
+      <input id="f-{{ key }}" type="text" name="{{ key }}" value="{{ cfg[key] or '' }}" placeholder="{{ defaults.get(key, '') }}">
+      {% endif %}
+      {% if help %}<div class="hint">{{ help }}</div>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <div class="actions" style="margin-top:16px"><button class="btn" type="submit">Save and test</button></div>
+</form>
+<div class="panel" style="max-width:760px">
+  <h2>Customer addresses (DNS)</h2>
+  <p class="small muted" style="margin-top:-6px">For each new customer, add a <b>CNAME</b> record in Hostinger (DNS zone of {{ cfg.base_domain or "your domain" }}): name = the customer's short name, target = the address Render gives the service. The customer page shows the exact values. Render issues the HTTPS certificate by itself once the record works.</p>
+</div>
+{% endblock %}
