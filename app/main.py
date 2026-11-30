@@ -1,8 +1,7 @@
-import asyncio
 import logging
 import secrets
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
@@ -11,18 +10,15 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import public as public_routes
 from app import webhooks
+from app.admin import people as _people  # noqa: F401 - registers sign-in and user routes
 from app.admin import routes as admin
-from app.admin.auth import CsrfFailed, LoginRequired
-from app.bank.factory import make_bank_provider
-from app.bot.setup import BOT_COMMANDS, make_bot, make_dispatcher
+from app.admin import settings_page as _settings_page  # noqa: F401 - registers Settings
+from app.admin.auth import CsrfFailed, LoginRequired, OwnerRequired
 from app.companies import load_companies_file, seed_approvers, seed_companies
 from app.config import Settings, get_settings
 from app.db.migrate import upgrade_to_head
 from app.db.session import Database
 from app.invoices.pdf import pdf_engine_status
-from app.llm.parser import make_parser
-from app.payments.poller import poll_forever
-from app.reminders import remind_forever
 
 log = logging.getLogger("app")
 
@@ -43,65 +39,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        from app.runtime import Runtime
+
         db = await bootstrap(settings)
-        bank = make_bank_provider(settings, db)
-        app.state.db, app.state.bank = db, bank
-        app.state.parser = getattr(app.state, "parser", None) or make_parser(settings)
+        app.state.db = db
         async with db.session() as s:
             from app.payments.accounts import ensure_initialized
 
             await ensure_initialized(s)
-        from app.payments.history import HistoryState, history_forever
-
-        app.state.history = HistoryState()
-        polling: asyncio.Task[None] | None = None
-        bot = None
-        if settings.telegram_bot_token:
-            bot = make_bot(settings.telegram_bot_token.get_secret_value())
-            dp = make_dispatcher(settings, db, bank)
-            try:
-                await bot.set_my_commands(BOT_COMMANDS)
-            except Exception:  # the menu is cosmetic; never block startup on it
-                log.warning("could not set the Telegram command menu", exc_info=True)
-            polling = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
-            app.state.bot = bot
-            log.info(
-                "telegram bot polling started (dry_run=%s, bank=%s)",
-                settings.dry_run,
-                settings.bank_provider.value,
-            )
-        else:
-            log.warning("TELEGRAM_BOT_TOKEN not set; running API only")
-        poller: asyncio.Task[None] | None = None
-        if settings.poll_enabled:
-            poller = asyncio.create_task(poll_forever(settings, db, bank, bot))
-        history: asyncio.Task[None] | None = None
-        if settings.history_auto and settings.poll_enabled:
-            history = asyncio.create_task(history_forever(settings, db, bank, app.state.history))
-        inbox: asyncio.Task[None] | None = None
-        if settings.imap_enabled and settings.imap_mailboxes():
-            from app.inbox.service import inbox_forever
-
-            inbox = asyncio.create_task(inbox_forever(settings, db, bot))
-        reminders: asyncio.Task[None] | None = None
-        if settings.reminders_enabled:
-            reminders = asyncio.create_task(remind_forever(settings, db, bot))
+        runtime = app.state.runtime = Runtime(app, settings, db)
+        await runtime.reload_settings()
+        await runtime.start()
         try:
             yield
         finally:
-            for task in (poller, reminders, inbox, history):
-                if task:
-                    task.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await task
-            if hasattr(bank, "aclose"):
-                await bank.aclose()
-            if polling:
-                polling.cancel()
-                with suppress(asyncio.CancelledError):
-                    await polling
-            if bot:
-                await bot.session.close()
+            await runtime.stop()
             await db.dispose()
 
     app = FastAPI(title="Invoice & Payment Bot", lifespan=lifespan)
@@ -129,6 +81,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(LoginRequired)
     async def _login_required(request: Request, exc: LoginRequired) -> RedirectResponse:
         return RedirectResponse("/admin/login", status_code=303)
+
+    @app.exception_handler(OwnerRequired)
+    async def _owner_required(request: Request, exc: OwnerRequired) -> PlainTextResponse:
+        return PlainTextResponse("Only owners can open this page.", status_code=403)
 
     @app.exception_handler(CsrfFailed)
     async def _csrf_failed(request: Request, exc: CsrfFailed) -> PlainTextResponse:

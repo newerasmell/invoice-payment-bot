@@ -9,6 +9,18 @@
   </div>
   <a class="btn" href="/admin/companies/new">+ New company</a>
 </div>
+{% if checklist %}
+<div class="panel checklist">
+  <div class="panel-head"><h2>Getting started</h2><span class="small muted">{{ checklist | selectattr("done") | list | length }} of {{ checklist | length }} done</span></div>
+  <div class="progress"><span style="width:{{ (100 * (checklist | selectattr('done') | list | length) / (checklist | length)) | round | int }}%"></span></div>
+  <ol class="steps">
+  {% for x in checklist %}
+    <li class="{{ 'done' if x.done }}"><span class="dot">{% if x.done %}✓{% else %}{{ loop.index }}{% endif %}</span>
+      {% if x.done %}<span>{{ x.label }}</span>{% else %}<a href="{{ x.url }}">{{ x.label }}</a>{% endif %}</li>
+  {% endfor %}
+  </ol>
+</div>
+{% endif %}
 {% if not companies %}
 <div class="panel empty">No companies yet. Create the first one.</div>
 {% endif %}

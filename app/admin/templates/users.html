@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set section = "users" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h1>Users</h1>
+<p class="sub">People who sign in to this admin panel. <b>Owners</b> can also manage users and settings. Telegram access is managed in <a href="/admin/team">Team</a>.</p>
+{% if new_password %}
+<div class="flash">Temporary password for <b>{{ new_password.email }}</b>: <code class="mono">{{ new_password.password }}</code><br><span class="small">Shown only now. Send it to them privately; they should change it and turn on two-step sign-in under My account.</span></div>
+{% endif %}
+<div class="panel">
+  <table class="list">
+    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>2FA</th><th>Last sign-in</th><th></th></tr></thead>
+    <tbody>
+    {% for x in users %}
+    <tr class="{{ 'muted' if x.disabled }}">
+      <td><b>{{ x.name }}</b>{% if me and x.id == me.id %} <span class="badge">you</span>{% endif %}{% if x.disabled %} <span class="badge grey">disabled</span>{% endif %}</td>
+      <td>{{ x.email }}</td>
+      <td>{% if me and x.id == me.id %}{{ x.role.value }}{% else %}
+        <form method="post" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="role"><input type="hidden" name="id" value="{{ x.id }}">
+          <select name="role" onchange="this.form.submit()" style="width:auto">{% for r in roles %}<option value="{{ r.value }}" {{ 'selected' if r == x.role }}>{{ r.value }}</option>{% endfor %}</select></form>{% endif %}</td>
+      <td>{% if x.totp_enabled %}<span class="badge ok">on</span>{% else %}<span class="badge warn">off</span>{% endif %}</td>
+      <td class="small">{{ x.last_login_at.strftime("%d.%m.%Y %H:%M") if x.last_login_at else "never" }}</td>
+      <td class="actions" style="justify-content:flex-end">{% if not (me and x.id == me.id) %}
+        <form method="post" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="reset"><input type="hidden" name="id" value="{{ x.id }}"><button class="btn secondary small" type="submit" onclick="return confirm('New temporary password and 2FA off for {{ x.email }}?')">Reset access</button></form>
+        <form method="post" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="disable"><input type="hidden" name="id" value="{{ x.id }}"><button class="btn secondary small" type="submit">{{ "Enable" if x.disabled else "Disable" }}</button></form>
+        <form method="post" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="delete"><input type="hidden" name="id" value="{{ x.id }}"><button class="btn danger small" type="submit" onclick="return confirm('Remove {{ x.email }}?')">Remove</button></form>
+      {% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="panel">
+  <h2>Add a person</h2>
+  <form method="post" class="form-grid">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="add">
+    <div class="field"><label>Name</label><input type="text" name="name" required></div>
+    <div class="field"><label>Email</label><input type="email" name="email" required></div>
+    <div class="field"><label>Role</label><select name="role"><option value="admin">admin</option><option value="owner">owner</option></select></div>
+    <div class="full"><button class="btn small" type="submit">Add and show a temporary password</button></div>
+  </form>
+</div>
+{% endblock %}

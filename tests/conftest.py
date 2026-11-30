@@ -227,3 +227,38 @@ def admin_settings_factory(settings: Settings):  # noqa: ANN201
         update={"telegram_bot_token": None, "poll_enabled": False, "reminders_enabled": False}
     )
     return s, s.database_url
+
+
+OWNER_EMAIL, OWNER_PASSWORD = "owner@example.com", "Owner-Pass-2026"
+
+
+def admin_sign_in(client, setup_code: str) -> str:  # noqa: ANN001
+    """Create the owner account on first use (setup code = ADMIN_PASSWORD) or sign in;
+    returns the session's CSRF token."""
+    import re
+
+    def csrf(url: str) -> str:
+        m = re.search(r'name="csrf" value="([^"]+)"', client.get(url, follow_redirects=True).text)
+        assert m, f"no csrf token on {url}"
+        return m.group(1)
+
+    page = client.get("/admin/login", follow_redirects=True)
+    if "Create the owner account" in page.text:
+        r = client.post(
+            "/admin/setup",
+            data={
+                "csrf": csrf("/admin/setup"),
+                "token": setup_code,
+                "name": "Owner",
+                "email": OWNER_EMAIL,
+                "password": OWNER_PASSWORD,
+                "password2": OWNER_PASSWORD,
+            },
+        )
+    else:
+        r = client.post(
+            "/admin/login",
+            data={"csrf": csrf("/admin/login"), "email": OWNER_EMAIL, "password": OWNER_PASSWORD},
+        )
+    assert r.status_code == 303, r.text[:300]
+    return csrf("/admin/account")

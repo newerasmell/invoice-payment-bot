@@ -12,6 +12,7 @@ from app.admin.forms import iban_is_valid
 from app.config import Settings
 from app.db.models import AuditLog, Company, CompanyBankAccount, InvoiceTemplate, NotePreset
 from app.main import create_app
+from tests.conftest import OWNER_EMAIL, OWNER_PASSWORD, admin_sign_in
 
 PASSWORD = "correct horse battery staple"
 PNG_1PX = bytes.fromhex(
@@ -55,10 +56,7 @@ def csrf_of(client: TestClient, url: str) -> str:
 
 
 def login(client: TestClient) -> str:
-    token = csrf_of(client, "/admin/login")
-    r = client.post("/admin/login", data={"csrf": token, "password": PASSWORD})
-    assert r.status_code == 303 and r.headers["location"] == "/admin"
-    return csrf_of(client, "/admin")  # the session (and its CSRF token) is rotated on login
+    return admin_sign_in(client, PASSWORD)
 
 
 def post(client: TestClient, url: str, data: dict, token: str, **kw):
@@ -76,20 +74,36 @@ def test_requires_login(client: TestClient) -> None:
         assert r.status_code == 303 and r.headers["location"] == "/admin/login", url
 
 
-def test_wrong_password_and_csrf(client: TestClient) -> None:
+def test_first_owner_then_password_sign_in(client: TestClient) -> None:
+    # A fresh installation sends everyone to "create the owner account".
+    r = client.get("/admin/login")
+    assert r.status_code == 303 and r.headers["location"] == "/admin/setup"
+    token = csrf_of(client, "/admin/setup")
+    r = client.post(
+        "/admin/setup",
+        data={
+            "csrf": token,
+            "token": "wrong",
+            "name": "O",
+            "email": OWNER_EMAIL,
+            "password": OWNER_PASSWORD,
+            "password2": OWNER_PASSWORD,
+        },
+    )
+    assert r.status_code == 422 and "Wrong setup code" in r.text
+    login(client)  # creates the owner with the right code
+    client.post("/admin/logout", data={"csrf": csrf_of(client, "/admin/account")})
+    assert client.get("/admin/setup").headers["location"] == "/admin/login"  # only once
     token = csrf_of(client, "/admin/login")
-    r = client.post("/admin/login", data={"csrf": token, "password": "nope"})
-    assert r.status_code == 401 and "Wrong password" in r.text
-    r = client.post("/admin/login", data={"csrf": "forged", "password": PASSWORD})
+    r = client.post("/admin/login", data={"csrf": token, "email": OWNER_EMAIL, "password": "nope"})
+    assert r.status_code == 401 and "Wrong email or password" in r.text
+    r = client.post(
+        "/admin/login", data={"csrf": "forged", "email": OWNER_EMAIL, "password": OWNER_PASSWORD}
+    )
     assert r.status_code == 400
     assert client.get("/admin").status_code == 303
-
-
-def test_disabled_without_password(admin_settings: Settings) -> None:
-    s = admin_settings.model_copy(update={"admin_password": None})
-    with TestClient(create_app(s), follow_redirects=False) as c:
-        assert "panel is disabled" in c.get("/admin/login").text
-        assert c.get("/admin").status_code == 303
+    login(client)
+    assert client.get("/admin").status_code == 200
 
 
 def test_dashboard_lists_seeded_companies(client: TestClient) -> None:

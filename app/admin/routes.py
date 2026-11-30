@@ -12,14 +12,21 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.datastructures import FormData, UploadFile
 
+from app import invites
+from app import settings_store as store
 from app.admin import forms as f
-from app.admin.auth import check_csrf, csrf_token, password_matches, require_admin
+from app.admin.auth import (
+    actor,
+    check_csrf,
+    csrf_token,
+    require_admin,
+)
 from app.audit import audit
 from app.bank.base import BankError
 from app.bank.paynetics import PayneticsClient
@@ -51,7 +58,6 @@ from app.redact import redact_iban
 from app.rules.engine import PAYOUT_MODES
 
 log = logging.getLogger(__name__)
-ACTOR = "admin:web"
 LOGO_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/svg+xml": ".svg"}
 MAX_LOGO_BYTES = 1_000_000
 
@@ -95,6 +101,7 @@ def _mailbox_status(settings: Settings, code: str) -> dict[str, Any]:
 def render(request: Request, name: str, status_code: int = 200, **ctx: Any) -> HTMLResponse:
     ctx.setdefault("flash", request.session.pop("flash", None))
     ctx["csrf"] = csrf_token(request)
+    ctx.setdefault("me", getattr(request.state, "user", None))
     ctx.setdefault("mailbox_status", lambda code: _mailbox_status(request.app.state.settings, code))
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
@@ -125,39 +132,6 @@ async def load_company(session: AsyncSession, company_id: int) -> Company:
 # --- auth -----------------------------------------------------------------------
 
 
-@public.get("/login")
-async def login_form(request: Request, settings: Cfg) -> Response:
-    return render(request, "login.html", enabled=settings.admin_password is not None)
-
-
-@public.post("/login")
-async def login(request: Request, settings: Cfg) -> Response:
-    form = await posted(request)
-    given = f.text(form, "password") or ""
-    if settings.admin_password and password_matches(
-        given, settings.admin_password.get_secret_value()
-    ):
-        request.session.clear()
-        request.session["admin"] = True
-        return redirect("/admin")
-    await asyncio.sleep(0.5)  # slow down guessing
-    log.warning("failed admin login from %s", request.client.host if request.client else "?")
-    return render(
-        request,
-        "login.html",
-        401,
-        enabled=settings.admin_password is not None,
-        error="Wrong password",
-    )
-
-
-@public.post("/logout")
-async def logout(request: Request) -> Response:
-    await posted(request)
-    request.session.clear()
-    return redirect("/admin/login")
-
-
 # --- companies ------------------------------------------------------------------
 
 
@@ -170,7 +144,42 @@ async def companies_index(request: Request, session: DB) -> Response:
             .order_by(Company.code)
         )
     ).all()
-    return render(request, "companies.html", companies=items)
+    return render(
+        request,
+        "companies.html",
+        companies=items,
+        checklist=await _checklist(request, session, items),
+    )
+
+
+async def _checklist(request: Request, session: DB, companies: list) -> list[dict] | None:
+    """Setup steps for a new installation; None once everything is done."""
+    from app.invoices import completeness as comp
+
+    settings: Settings = request.app.state.settings
+    runtime = request.app.state.runtime
+    user = getattr(request.state, "user", None)
+    creds = settings.paynetics_credentials()
+    team = await session.scalar(select(func.count(AllowedUser.id)))
+    steps = [
+        ("Your account", user is not None, "/admin/account"),
+        ("Two-step sign-in", bool(user and user.totp_enabled), "/admin/account#2fa"),
+        (
+            "A company profile, complete for invoices",
+            any(not comp.missing_issuer(c, c.default_currency) for c in companies),
+            "/admin/companies/new" if not companies else f"/admin/companies/{companies[0].id}",
+        ),
+        (
+            "Bank connected (read-only)",
+            any(store.env_code(c.code) in creds for c in companies)
+            or settings.bank_provider.value == "mock",
+            "/admin/settings#paynetics",
+        ),
+        ("Telegram bot", runtime.bot_username is not None, "/admin/settings#telegram"),
+        ("Team invited to the bot", (team or 0) > 0, "/admin/team#invite"),
+    ]
+    out = [{"label": a, "done": b, "url": c} for a, b, c in steps]
+    return None if all(x["done"] for x in out) else out
 
 
 _PROFILE_TEXT = (
@@ -230,7 +239,7 @@ async def company_create(request: Request, session: DB) -> Response:
     company = Company(**data)
     session.add(company)
     await session.flush()
-    audit(session, ACTOR, "company.created", f"company:{company.id}", {"code": company.code})
+    audit(session, actor(), "company.created", f"company:{company.id}", {"code": company.code})
     await session.commit()
     return redirect(f"/admin/companies/{company.id}", "Company created", request)
 
@@ -260,7 +269,7 @@ async def company_update(request: Request, company_id: int, session: DB) -> Resp
     changed = {k: str(v) for k, v in data.items() if getattr(company, k) != v}
     for k, v in data.items():
         setattr(company, k, v)
-    audit(session, ACTOR, "company.updated", f"company:{company.id}", changed)
+    audit(session, actor(), "company.updated", f"company:{company.id}", changed)
     await session.commit()
     return redirect(f"/admin/companies/{company.id}", "Profile saved", request)
 
@@ -287,7 +296,7 @@ async def company_logo_upload(
     await asyncio.to_thread(path.write_bytes, content)
     old = company.logo_path
     company.logo_path = str(path)
-    audit(session, ACTOR, "company.logo_uploaded", f"company:{company.id}", {"path": str(path)})
+    audit(session, actor(), "company.logo_uploaded", f"company:{company.id}", {"path": str(path)})
     await session.commit()
     if old:
         await asyncio.to_thread(Path(old).unlink, missing_ok=True)
@@ -299,7 +308,7 @@ async def company_logo_delete(request: Request, company_id: int, session: DB) ->
     company = await load_company(session, company_id)
     await posted(request)
     old, company.logo_path = company.logo_path, None
-    audit(session, ACTOR, "company.logo_removed", f"company:{company.id}")
+    audit(session, actor(), "company.logo_removed", f"company:{company.id}")
     await session.commit()
     if old:
         await asyncio.to_thread(Path(old).unlink, missing_ok=True)
@@ -373,7 +382,7 @@ async def account_create(request: Request, company_id: int, session: DB) -> Resp
     await session.flush()
     audit(
         session,
-        ACTOR,
+        actor(),
         "bank_account.created",
         f"bank_account:{account.id}",
         {"company": company.code, "iban": redact_iban(account.iban)},
@@ -422,7 +431,7 @@ async def account_update(
     _apply_default(company, account)
     audit(
         session,
-        ACTOR,
+        actor(),
         "bank_account.updated",
         f"bank_account:{account.id}",
         {"company": company.code, "iban": redact_iban(account.iban)},
@@ -441,7 +450,7 @@ async def account_delete(
     await session.delete(account)
     audit(
         session,
-        ACTOR,
+        actor(),
         "bank_account.deleted",
         f"bank_account:{account_id}",
         {"company": company.code, "iban": redact_iban(account.iban)},
@@ -517,7 +526,7 @@ async def template_create(request: Request, company_id: int, session: DB) -> Res
     await session.flush()
     if company.default_template_id is None:
         company.default_template_id = tpl.id
-    audit(session, ACTOR, "template.created", f"template:{tpl.id}", {"company": company.code})
+    audit(session, actor(), "template.created", f"template:{tpl.id}", {"company": company.code})
     await session.commit()
     return redirect(f"/admin/templates/{tpl.id}")
 
@@ -551,7 +560,7 @@ async def template_update(request: Request, template_id: int, session: DB) -> Re
         company.default_template_id = tpl.id
     audit(
         session,
-        ACTOR,
+        actor(),
         "template.updated",
         f"template:{tpl.id}",
         {"layout": layout, "options": tpl.options},
@@ -572,7 +581,7 @@ async def template_duplicate(request: Request, template_id: int, session: DB) ->
     copy = InvoiceTemplate(name=name, layout=tpl.layout, options=dict(tpl.options))
     company.templates.append(copy)
     await session.flush()
-    audit(session, ACTOR, "template.duplicated", f"template:{copy.id}", {"from": tpl.id})
+    audit(session, actor(), "template.duplicated", f"template:{copy.id}", {"from": tpl.id})
     await session.commit()
     return redirect(f"/admin/templates/{copy.id}", f"Copied as “{name}”", request)
 
@@ -589,7 +598,7 @@ async def template_archive(request: Request, template_id: int, session: DB) -> R
         )
     audit(
         session,
-        ACTOR,
+        actor(),
         "template.archived" if tpl.archived else "template.restored",
         f"template:{tpl.id}",
     )
@@ -607,7 +616,7 @@ async def template_make_default(request: Request, template_id: int, session: DB)
     company = await load_company(session, tpl.company_id)
     await posted(request)
     company.default_template_id = tpl.id
-    audit(session, ACTOR, "template.made_default", f"template:{tpl.id}")
+    audit(session, actor(), "template.made_default", f"template:{tpl.id}")
     await session.commit()
     return redirect(f"/admin/companies/{company.id}#templates", "Default template set", request)
 
@@ -689,7 +698,7 @@ async def note_save(request: Request, session: DB) -> Response:
         session.add(note)
         action = "note.created"
     await session.flush()
-    audit(session, ACTOR, action, f"note:{note.id}", {"title": note.title})
+    audit(session, actor(), action, f"note:{note.id}", {"title": note.title})
     await session.commit()
     return redirect("/admin/notes", "Note saved", request)
 
@@ -701,7 +710,7 @@ async def note_delete(request: Request, note_id: int, session: DB) -> Response:
     if note is None:
         raise HTTPException(404)
     await session.delete(note)
-    audit(session, ACTOR, "note.deleted", f"note:{note_id}", {"title": note.title})
+    audit(session, actor(), "note.deleted", f"note:{note_id}", {"title": note.title})
     await session.commit()
     return redirect("/admin/notes", "Note deleted", request)
 
@@ -795,7 +804,7 @@ async def client_create(request: Request, session: DB) -> Response:
     client = Counterparty(**data)
     session.add(client)
     await session.flush()
-    audit(session, ACTOR, "client.created", f"client:{client.id}", {"name": client.name})
+    audit(session, actor(), "client.created", f"client:{client.id}", {"name": client.name})
     await session.commit()
     return redirect(f"/admin/clients/{client.id}", "Client created", request)
 
@@ -858,7 +867,7 @@ async def client_request_link(request: Request, client_id: int, session: DB) -> 
         msg = "Saved"
     else:
         raise HTTPException(400)
-    audit(session, ACTOR, f"client.request_link.{do}", f"client:{client.id}")
+    audit(session, actor(), f"client.request_link.{do}", f"client:{client.id}")
     await session.commit()
     return redirect(f"/admin/clients/{client.id}", msg, request)
 
@@ -885,7 +894,7 @@ async def client_update(request: Request, client_id: int, session: DB) -> Respon
     changed = {k: str(v) for k, v in data.items() if getattr(client, k) != v}
     for k, v in data.items():
         setattr(client, k, v)
-    audit(session, ACTOR, "client.updated", f"client:{client.id}", changed)
+    audit(session, actor(), "client.updated", f"client:{client.id}", changed)
     await session.commit()
     return redirect(f"/admin/clients/{client.id}", "Client saved", request)
 
@@ -905,8 +914,37 @@ async def _team_page(request: Request, session: DB, status: int = 200, **ctx: An
         users=users,
         companies=companies,
         bootstrap=set(settings.bootstrap_approver_ids),
+        invites=[
+            (i, invites.link(request.app.state.runtime.bot_username, i))
+            for i in await invites.pending(session)
+        ],
+        bot_username=request.app.state.runtime.bot_username,
         **ctx,
     )
+
+
+@router.post("/team/invite")
+async def team_invite(request: Request, session: DB) -> Response:
+    form = await posted(request)
+    if f.text(form, "revoke"):
+        from app.db.models import TeamInvite
+
+        inv = await session.get(TeamInvite, int(f.text(form, "revoke") or 0))
+        if inv is not None and inv.used_at is None:
+            await session.delete(inv)
+            audit(session, actor(), "team.invite_revoked", f"invite:{inv.id}")
+            await session.commit()
+        return redirect("/admin/team#invite", "Invite revoked", request)
+    role_raw = f.text(form, "role") or "operator"
+    if role_raw not in {r.value for r in UserRole}:
+        return redirect("/admin/team#invite", "Pick a role", request)
+    known = {c.code for c in (await session.scalars(select(Company))).all()}
+    codes = sorted(c for c in form.getlist("companies") if isinstance(c, str) and c in known)
+    await invites.create(
+        session, name=f.text(form, "name"), role=UserRole(role_raw), companies=codes, actor=actor()
+    )
+    await session.commit()
+    return redirect("/admin/team#invite", "Invite link created: send it to the person", request)
 
 
 @router.get("/team")
@@ -960,7 +998,7 @@ async def team_save(request: Request, session: DB) -> Response:
     await session.flush()
     audit(
         session,
-        ACTOR,
+        actor(),
         action,
         f"tg:{tg_id}",
         {"role": role_raw, "companies": user.companies or "all", "name": user.display_name},
@@ -976,7 +1014,7 @@ async def team_delete(request: Request, user_id: int, session: DB) -> Response:
     if user is None:
         raise HTTPException(404)
     await session.delete(user)
-    audit(session, ACTOR, "user.removed", f"tg:{user.telegram_id}", {"role": user.role.value})
+    audit(session, actor(), "user.removed", f"tg:{user.telegram_id}", {"role": user.role.value})
     await session.commit()
     return redirect("/admin/team", "Removed from the team", request)
 
@@ -1087,7 +1125,7 @@ async def finance_link(request: Request, session: DB) -> Response:
             if bt is None:
                 raise HTTPException(404)
             await session.refresh(invoice)
-            await psync.link_transfer(session, bt, invoice, ACTOR)
+            await psync.link_transfer(session, bt, invoice, actor())
         await session.commit()
     except psync.LinkError as e:
         await session.rollback()
@@ -1165,17 +1203,17 @@ async def finance_transfer_save(request: Request, transfer_id: int, session: DB)
     action = f.text(form, "action") or ""
     try:
         if action == "unlink":
-            await psync.unlink_transfer(session, bt, ACTOR)
+            await psync.unlink_transfer(session, bt, actor())
             msg = "Payment unlinked; the client's account was recalculated"
         elif action == "dismiss":
             if await _is_linked(session, bt):  # a wrong link: untie it first
-                await psync.unlink_transfer(session, bt, ACTOR)
-            await psync.dismiss_transfer(session, bt, ACTOR)
+                await psync.unlink_transfer(session, bt, actor())
+            await psync.dismiss_transfer(session, bt, actor())
             msg = "Marked as not an invoice payment"
             if f.checkbox(form, "always") and bt.payer_name:
                 from app.payments.reconcile import ignore_payer
 
-                n = await ignore_payer(session, bt.company_id, bt.payer_name, ACTOR)
+                n = await ignore_payer(session, bt.company_id, bt.payer_name, actor())
                 msg = f"{bt.payer_name} is never an invoice payment from now on" + (
                     f"; {n} more of its payments filed too" if n else ""
                 )
@@ -1184,7 +1222,7 @@ async def finance_transfer_save(request: Request, transfer_id: int, session: DB)
             invoice = await session.get(Invoice, int(raw)) if raw.isdigit() else None
             if invoice is None:
                 return redirect(here, "Choose an invoice", request)
-            await psync.link_transfer(session, bt, invoice, ACTOR, move=True)
+            await psync.link_transfer(session, bt, invoice, actor(), move=True)
             msg = (
                 f"Linked to {invoice.number}. Applied to the client's invoices oldest first: "
                 f"{invoice.number} is now "
@@ -1239,7 +1277,7 @@ async def finance_account_recalculate(request: Request, session: DB) -> Response
 
     form = await posted(request)
     if f.text(form, "all"):
-        n = await recompute_all(session, ACTOR)
+        n = await recompute_all(session, actor())
         await session.commit()
         return redirect(
             "/admin/finance",
@@ -1251,7 +1289,7 @@ async def finance_account_recalculate(request: Request, session: DB) -> Response
         int(f.text(form, "client") or 0),
         (f.text(form, "currency") or "EUR").upper(),
     )
-    acc = await recompute_account(session, key, ACTOR, "recalculated by hand")
+    acc = await recompute_account(session, key, actor(), "recalculated by hand")
     await session.commit()
     return redirect(
         f"/admin/finance/account?issuer={key.issuer_id}&client={key.counterparty_id}"
@@ -1270,7 +1308,9 @@ async def finance_ignored_delete(request: Request, ignored_id: int, session: DB)
     if row is None:
         raise HTTPException(404)
     await session.delete(row)
-    audit(session, ACTOR, "payer.unignored", f"company:{row.company_id}", {"payer": row.payer_name})
+    audit(
+        session, actor(), "payer.unignored", f"company:{row.company_id}", {"payer": row.payer_name}
+    )
     await session.commit()
     return redirect(
         "/admin/finance#history", f"{row.payer_name} will be asked about again", request
@@ -1289,7 +1329,7 @@ async def finance_dismiss(request: Request, session: DB) -> Response:
     if bt is None:
         raise HTTPException(404)
     try:
-        await psync.dismiss_transfer(session, bt, ACTOR)
+        await psync.dismiss_transfer(session, bt, actor())
         await session.commit()
     except psync.LinkError as e:
         return redirect(back, str(e), request)
@@ -1305,7 +1345,7 @@ async def finance_close_remainder(request: Request, session: DB) -> Response:
     if invoice is None:
         raise HTTPException(404)
     try:
-        await psync.close_remainder(session, invoice, ACTOR)
+        await psync.close_remainder(session, invoice, actor())
         await session.commit()
     except psync.LinkError as e:
         return redirect("/admin/finance", str(e), request)
@@ -1676,7 +1716,7 @@ async def invoices_import_upload(request: Request, session: DB) -> Response:
         ids.append(row.id)
     audit(
         session,
-        ACTOR,
+        actor(),
         "import.uploaded",
         f"company:{company.id}",
         {"files": len(ids), "skipped": len(skipped)},
@@ -1733,7 +1773,7 @@ async def invoices_import_confirm(request: Request, session: DB) -> Response:
         try:
             async with session.begin_nested():
                 result = await importer.import_invoice(
-                    session, settings, company, data, row.path, ACTOR
+                    session, settings, company, data, row.path, actor()
                 )
         except importer.ImportError_ as e:
             row.error = str(e)
@@ -1746,7 +1786,7 @@ async def invoices_import_confirm(request: Request, session: DB) -> Response:
             moved[company.code] = inv_svc.number_for(company, result.numbering_moved_to)
     reconciled = []
     for cid in companies:
-        reconciled += await auto_reconcile(session, cid, ACTOR)
+        reconciled += await auto_reconcile(session, cid, actor())
     await session.commit()
     parts = [f"Imported {len(done)} invoice(s)."]
     if moved:
@@ -1805,7 +1845,7 @@ async def invoice_delete(request: Request, invoice_id: int, session: DB) -> Resp
             request, "invoice_delete.html", 422, error=f"Type {ctx['token']} to confirm", **ctx
         )
     try:
-        done = await cleanup.delete_invoice(session, inv, ACTOR)
+        done = await cleanup.delete_invoice(session, inv, actor())
     except cleanup.DeleteError as e:
         return render(request, "invoice_delete.html", 422, error=str(e), **ctx)
     await session.commit()
@@ -1828,7 +1868,7 @@ async def company_clear_invoices(request: Request, company_id: int, session: DB)
         return redirect(
             f"/admin/companies/{company.id}#danger", "Next number must be 1 or more", request
         )
-    n = await cleanup.clear_company(session, company, int(raw), ACTOR)
+    n = await cleanup.clear_company(session, company, int(raw), actor())
     await session.commit()
     return redirect(
         f"/admin/companies/{company.id}",
@@ -1891,7 +1931,7 @@ async def company_imap_test(
             result["error"] = str(e)
         audit(
             session,
-            ACTOR,
+            actor(),
             "inbox.tested",
             f"company:{company.id}",
             {"ok": "error" not in result},
@@ -1925,7 +1965,7 @@ async def company_bank_test(
             }
             audit(
                 session,
-                ACTOR,
+                actor(),
                 "bank.tested",
                 f"company:{company.id}",
                 {"ok": True, "accounts": len(accounts)},
@@ -1938,7 +1978,7 @@ async def company_bank_test(
             result["outbound_ip"] = await outbound_ip()
             audit(
                 session,
-                ACTOR,
+                actor(),
                 "bank.tested",
                 f"company:{company.id}",
                 {"ok": False, "error": str(e)[:200]},
@@ -2115,7 +2155,7 @@ async def rule_create(request: Request, session: DB) -> Response:
     await _save_rule(session, rule, data)
     session.add(rule)
     await session.flush()
-    audit(session, ACTOR, "rule.created", f"rule:{rule.id}", rule.params)
+    audit(session, actor(), "rule.created", f"rule:{rule.id}", rule.params)
     await session.commit()
     return redirect(f"/admin/rules/{rule.id}", "Rule created", request)
 
@@ -2140,7 +2180,11 @@ async def rule_update(request: Request, rule_id: int, session: DB) -> Response:
         return await _rule_form(request, session, rule, 422, dict(form), errors)
     await _save_rule(session, rule, data)
     audit(
-        session, ACTOR, "rule.updated", f"rule:{rule.id}", {**rule.params, "enabled": rule.enabled}
+        session,
+        actor(),
+        "rule.updated",
+        f"rule:{rule.id}",
+        {**rule.params, "enabled": rule.enabled},
     )
     await session.commit()
     return redirect(f"/admin/rules/{rule.id}", "Rule saved", request)

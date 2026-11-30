@@ -107,6 +107,16 @@ from code: transfers are executed by a human in the bank panel. See `CLAUDE.md` 
   everything after a cleanup.
 - **Bank history (automatic):** loaded back to a week before the oldest issued invoice (up to a
   year), one day at a time; every checked day is remembered, so restarts never fetch it again.
+- **Settings in the browser (done):** Admin → **Settings** (owners): Telegram bot token
+  (checked with Telegram before saving), Claude key, bank keys and mailboxes per company,
+  dry run, limits, public URL, time zone. Saved encrypted; applied at once (the bot and bank
+  connection restart by themselves). Server environment variables still work as a fallback.
+- **Accounts (done):** personal sign-in (email + password) with optional two-step codes,
+  owner/admin roles (Admin → **Users**), lock after 5 failed attempts. First visit of a new
+  installation: **Create the owner account** with the setup code (`SETUP_TOKEN`, or the old
+  `ADMIN_PASSWORD` on an existing installation).
+- **Team invites (done):** Admin → Team → **Invite with a link**: the person opens the link in
+  Telegram and presses Start; no Telegram ids to type.
 - **Credit notes (done):** `/credit <invoice number> [reason]` drafts a credit note for the full
   amount (negative lines, same parties as the invoice) with Approve / Reject. Approval gives it
   the next number in the issuer's series and cancels the invoice (a PAID one stays PAID; the

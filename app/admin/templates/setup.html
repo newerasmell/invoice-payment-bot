@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Set up · Ledgerhand</title>
+<link rel="stylesheet" href="/admin/static/admin.css">
+</head>
+<body class="auth-body">
+<div class="auth-card">
+  <div class="auth-brand">Ledgerhand</div>
+  <h1>Create the owner account</h1>
+  <p class="sub">The first person to sign in. You can add your team and set up the bank, the Telegram bot and your companies next, all from the browser.</p>
+  {% if errors %}<div class="alert">{% for e in errors.values() %}{{ e }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endif %}
+  <form method="post" action="/admin/setup">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if needs_secret %}
+    <div class="field"><label for="token">Setup code</label>
+      <input id="token" type="password" name="token" value="{{ token }}" required>
+      <div class="hint">From your welcome email (or the current admin password of this installation).</div></div>
+    {% endif %}
+    <div class="field"><label for="name">Your name</label><input id="name" type="text" name="name" value="{{ values.name or '' }}" required></div>
+    <div class="field"><label for="email">Email</label><input id="email" type="email" name="email" value="{{ values.email or '' }}" autocomplete="username" required></div>
+    <div class="field"><label for="pw">Password</label><input id="pw" type="password" name="password" autocomplete="new-password" required>
+      <div class="hint">At least 10 characters, upper and lower case, a digit.</div></div>
+    <div class="field"><label for="pw2">Repeat password</label><input id="pw2" type="password" name="password2" autocomplete="new-password" required></div>
+    <button class="btn btn-block" type="submit">Create account</button>
+  </form>
+</div>
+</body>
+</html>

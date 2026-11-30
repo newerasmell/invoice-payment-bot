@@ -28,7 +28,7 @@ from app.llm.parser import DocumentRead, PartyDetails
 from app.main import create_app
 from app.payments import sync as psync
 from app.payments.reconcile import auto_reconcile
-from tests.conftest import BotHarness, FakeParser
+from tests.conftest import BotHarness, FakeParser, admin_sign_in
 
 PDF_BYTES = b"%PDF-1.4 an old invoice"
 CLIENT = PartyDetails(
@@ -181,12 +181,10 @@ def web(settings: Settings, tmp_path) -> Iterator[tuple[TestClient, FakeParser, 
     )
     app = create_app(s)
     parser = FakeParser()
-    app.state.parser = parser
+    app.state.parser_injected = parser
     engine = create_engine(s.database_url.replace("+aiosqlite", ""))
     with TestClient(app, follow_redirects=False) as c, Session(engine) as db:
-        html = c.get("/admin/login").text
-        token = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
-        c.post("/admin/login", data={"csrf": token, "password": "pw-for-tests-123"})
+        admin_sign_in(c, "pw-for-tests-123")
         yield c, parser, db
     engine.dispose()
 

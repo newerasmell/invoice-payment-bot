@@ -3,24 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Log in · Invoice Bot</title>
+<meta name="robots" content="noindex">
+<title>Sign in · Ledgerhand</title>
 <link rel="stylesheet" href="/admin/static/admin.css">
 </head>
-<body>
-<div class="login panel">
-  <h1>Invoice Bot admin</h1>
-  <p class="sub">Company profiles and invoice templates</p>
-  {% if not enabled %}
-  <div class="alert">The admin panel is disabled. Set <code>ADMIN_PASSWORD</code> in <code>.env</code> and restart.</div>
+<body class="auth-body">
+<div class="auth-card">
+  <div class="auth-brand">Ledgerhand</div>
+  {% if step == "code" %}
+  <h1>Two-step sign-in</h1>
+  <p class="sub">Enter the 6-digit code from your authenticator app.</p>
   {% else %}
+  <h1>Sign in</h1>
+  <p class="sub">Invoices, payments and bank accounts of your companies.</p>
+  {% endif %}
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if step == "code" %}
+  <form method="post" action="/admin/login/2fa">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label for="code">Code</label>
+      <input id="code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" autofocus required class="code-input"></div>
+    <button class="btn btn-block" type="submit">Continue</button>
+  </form>
+  {% else %}
   <form method="post" action="/admin/login">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="field" style="margin-bottom:14px">
-      <label for="pw">Password</label>
-      <input id="pw" type="password" name="password" autofocus required autocomplete="current-password">
-    </div>
-    <button class="btn" type="submit">Log in</button>
+    <div class="field"><label for="email">Email</label>
+      <input id="email" type="email" name="email" value="{{ email or '' }}" autocomplete="username" autofocus required></div>
+    <div class="field"><label for="pw">Password</label>
+      <input id="pw" type="password" name="password" autocomplete="current-password" required></div>
+    <button class="btn btn-block" type="submit">Sign in</button>
   </form>
   {% endif %}
 </div>

@@ -25,7 +25,7 @@ from app.db.models import (
 )
 from app.invoices import requests as reqs
 from app.main import create_app
-from tests.conftest import CLIENT_DETAILS, BotHarness
+from tests.conftest import CLIENT_DETAILS, BotHarness, admin_sign_in
 
 TOKEN = "t" * 32
 
@@ -128,9 +128,7 @@ def test_admin_creates_rotates_and_disables_link(web: TestClient, sdb: Session) 
     c = Counterparty(name="No Link Ltd", **CLIENT_DETAILS)
     sdb.add(c)
     sdb.commit()
-    html = web.get("/admin/login").text
-    token = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
-    web.post("/admin/login", data={"csrf": token, "password": "pw-for-tests-123"})
+    admin_sign_in(web, "pw-for-tests-123")
     html = web.get(f"/admin/clients/{c.id}").text
     assert "Create request link" in html
     token = re.search(r'name="csrf" value="([^"]+)"', html).group(1)

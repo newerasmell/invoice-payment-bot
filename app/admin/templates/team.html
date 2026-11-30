@@ -28,8 +28,36 @@
   </table>
   {% else %}<div class="empty">Nobody yet. Add yourself below (your id: message @userinfobot in Telegram).</div>{% endif %}
 </div>
+<div class="panel" id="invite">
+  <h2>Invite with a link</h2>
+  {% if not bot_username %}<div class="alert">Set up the Telegram bot in <a href="/admin/settings#telegram">Settings</a> first.</div>{% else %}
+  <p class="small muted" style="margin-top:0">Create a link, send it to the person (Viber, email…). They open it in Telegram and press <b>Start</b>; that's it. Each link works once, for 7 days.</p>
+  <form method="post" action="/admin/team/invite" class="form-grid">
+    {{ csrf_input(csrf) }}
+    <div class="field"><label>Name</label><input type="text" name="name" placeholder="Shown to the other approvers"></div>
+    <div class="field"><label>Role</label><select name="role"><option value="operator">Operator</option><option value="approver">Approver</option></select></div>
+    <div class="field full"><label>Companies</label><div class="actions">{% for c in companies %}<label class="check"><input type="checkbox" name="companies" value="{{ c.code }}"> {{ c.code }}</label>{% endfor %}<span class="small muted">none ticked = all</span></div></div>
+    <div class="full"><button class="btn small" type="submit">Create invite link</button></div>
+  </form>
+  {% if invites %}
+  <table class="list" style="margin-top:14px">
+    <thead><tr><th>For</th><th>Role</th><th>Link</th><th>Expires</th><th></th></tr></thead>
+    <tbody>
+    {% for inv, url in invites %}
+    <tr><td>{{ inv.name or "—" }}</td><td>{{ inv.role.value }}{% if inv.companies %} · {{ inv.companies | join(", ") }}{% endif %}</td>
+      <td><input type="text" readonly value="{{ url }}" class="mono small" onclick="this.select()" style="width:100%;min-width:260px"></td>
+      <td class="small">{{ inv.expires_at.strftime("%d.%m.%Y") }}</td>
+      <td class="actions" style="justify-content:flex-end"><button type="button" class="btn secondary small copy-link" data-url="{{ url }}">Copy</button>
+        <form method="post" action="/admin/team/invite" class="inline">{{ csrf_input(csrf) }}<input type="hidden" name="revoke" value="{{ inv.id }}"><button class="btn danger small" type="submit">Revoke</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% endif %}
+</div>
+
 <div class="panel">
-  <h2>Add a person</h2>
+  <h2>Add a person by Telegram id</h2>
   {{ user_form(none, "") }}
 </div>
 {% endblock %}
@@ -54,3 +82,11 @@
   <div class="full"><button class="btn small" type="submit">{{ "Save" if u else "Add" }}</button></div>
 </form>
 {% endmacro %}
+{% block scripts %}
+<script>
+document.querySelectorAll(".copy-link").forEach(b => b.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(b.dataset.url); b.textContent = "Copied"; }
+  catch { window.prompt("Copy the link:", b.dataset.url); }
+}));
+</script>
+{% endblock %}

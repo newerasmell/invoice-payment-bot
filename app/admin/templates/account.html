@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set section = "account" %}
+{% block title %}My account{% endblock %}
+{% block content %}
+<h1>{{ me.name }}</h1>
+<p class="sub">{{ me.email }} · {{ me.role.value }}{% if me.last_login_at %} · last sign-in {{ me.last_login_at.strftime("%d.%m.%Y %H:%M") }} UTC{% endif %}</p>
+
+<div class="panel" id="2fa">
+  <div class="panel-head"><h2>Two-step sign-in</h2>{% if me.totp_enabled %}<span class="badge ok">on</span>{% else %}<span class="badge warn">off</span>{% endif %}</div>
+  {% if me.totp_enabled %}
+    <p class="small muted">Every sign-in asks for a code from your authenticator app. To turn it off, enter a current code.</p>
+    <form method="post" class="actions">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="2fa-off">
+      <input type="text" name="code" inputmode="numeric" maxlength="7" placeholder="123456" style="width:140px" required>
+      <button class="btn secondary small" type="submit">Turn off</button></form>
+  {% elif pending %}
+    <div class="totp">
+      <div class="totp-qr">{{ qr | safe }}</div>
+      <div>
+        <ol class="small">
+          <li>Open your authenticator app (Google Authenticator, 1Password, Authy…).</li>
+          <li>Scan the code, or enter this key: <code class="mono">{{ pending }}</code></li>
+          <li>Type the 6-digit code it shows:</li>
+        </ol>
+        <form method="post" class="actions">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="2fa-confirm">
+          <input type="text" name="code" inputmode="numeric" maxlength="7" placeholder="123456" style="width:140px" autofocus required>
+          <button class="btn small" type="submit">Turn on</button></form>
+      </div>
+    </div>
+  {% else %}
+    <p class="small muted">Protect the admin panel with a code from your phone in addition to your password. Recommended for everyone who can see bank data.</p>
+    <form method="post">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="2fa-start"><button class="btn small" type="submit">Set up two-step sign-in</button></form>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <h2>Password</h2>
+  <form method="post" class="form-grid">{{ csrf_input(csrf) }}<input type="hidden" name="do" value="password">
+    <div class="field"><label>Current password</label><input type="password" name="current" autocomplete="current-password" required></div>
+    <div class="field"></div>
+    <div class="field"><label>New password</label><input type="password" name="password" autocomplete="new-password" required></div>
+    <div class="field"><label>Repeat new password</label><input type="password" name="password2" autocomplete="new-password" required></div>
+    <div class="full"><button class="btn secondary small" type="submit">Change password</button></div>
+  </form>
+</div>
+{% endblock %}

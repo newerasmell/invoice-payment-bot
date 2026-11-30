@@ -17,6 +17,9 @@ Language: **everything is in English** — code, comments, commit messages, Tele
 5. **DRY_RUN=true by default.** In dry run, emails are not sent to real recipients (redirect to `DRY_RUN_EMAIL` or just log), and the bank provider may be the mock.
 6. Money is `Decimal` (or integer cents). Never float. Rounding: half-up to 2 decimals.
 7. Secrets only in `.env` (gitignored) and loaded via pydantic-settings. Provide `.env.example`.
+   **Changed 2026-11-30 (user decision, SaaS):** integration secrets may also be saved in the
+   browser (Admin → Settings); they are stored **encrypted** in `app_settings` with a key derived
+   from `SECRETS_KEY` (else `SESSION_SECRET`), never shown back, and still never logged.
 8. Webhooks from Paynetics are **unsigned** and retried only once: treat them as a *hint*, always re-fetch the transfer via `GET /v1/transfers/{id}` before acting. Also run a polling fallback.
 9. Incoming emails are untrusted (spoofable). They are signals that trigger a Telegram notification for human confirmation, never final proof.
 
@@ -374,6 +377,26 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
 - `IgnoredPayer` (per company, normalised name): "Not an invoice → always for this payer";
   `sync._match` files their payments silently as dismissed; refused for payers that are clients
   with invoices.
+
+## 10b15. SaaS stage 1: settings in the browser, accounts, invites (2026-11-30)
+- Product name **Ledgerhand** (app.ledgerhand.si). Each customer gets their **own instance**
+  (own Render service, database, subdomain), created from our console (stage 4); a website form
+  reaches us, we activate.
+- `app/settings_store.py` + `AppSetting`: GLOBAL specs (bot token, Claude key/model, bank
+  provider, dry run, limits, public URL, timezone, weekly digest) and per-company
+  `paynetics.<CODE>.*` / `imap.<CODE>.*`; saved values win over the environment
+  (`Settings.set_ui_values`). `app/secrets.py` encrypts (Fernet). **Never change
+  SESSION_SECRET/SECRETS_KEY after secrets are saved** (they become unreadable → re-enter them).
+- `app/runtime.py::Runtime` owns the bot, bank provider and background tasks; Admin → Settings
+  calls `runtime.restart()` so changes apply without a server restart.
+- Admin sign-in: personal `AdminUser` accounts (scrypt), optional TOTP 2FA (`admin/users.py`,
+  RFC 6238), roles owner/admin (owners: Users, Settings), 5 failures → 15 min lock per IP,
+  audit actor `admin:<email>` (`auth.actor()`). The first owner is created at `/admin/setup`
+  with `SETUP_TOKEN` (new installations) or the old `ADMIN_PASSWORD` (existing ones); the shared
+  password then stops working.
+- Team invites (`app/invites.py`, `TeamInvite`): one-time `t.me/<bot>?start=inv_<code>` links,
+  7 days; `bot/auth.WhitelistMiddleware` lets only that `/start` through for strangers.
+- Home shows a "Getting started" checklist until setup is complete.
 
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated
 
 from dotenv import dotenv_values
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _PAYNETICS_KEY = re.compile(r"^PAYNETICS_([A-Z0-9_]+)_ACCESS_TOKEN$")
@@ -122,6 +122,10 @@ class Settings(BaseSettings):
         Codes are upper-case; a "-" in a company code is written as "_" in the variable name.
         """
         env = self._env()
+        for key, value in self._ui.items():  # paynetics.<CODE>.access_token / .secret_key
+            if key.startswith("paynetics."):
+                _, code, field_name = key.split(".", 2)
+                env[f"PAYNETICS_{code}_{field_name.upper()}"] = value
         creds: dict[str, tuple[str, str]] = {}
         for key, token in env.items():
             m = _PAYNETICS_KEY.match(key)
@@ -132,10 +136,20 @@ class Settings(BaseSettings):
                 creds[m[1]] = (token.strip(), secret.strip())
         return creds
 
+    _ui: dict[str, str] = PrivateAttr(default_factory=dict)
+
+    def set_ui_values(self, values: dict[str, str]) -> None:
+        """Per-company values saved in Admin → Settings (they win over the environment)."""
+        self._ui = dict(values)
+
     def imap_mailboxes(self) -> dict[str, "ImapMailbox"]:
         """{COMPANY_CODE: mailbox} from IMAP_<CODE>_HOST / _USER / _PASSWORD (+ optional _PORT,
         _FOLDER). The mailbox belongs to that company: invoices in it are invoices it pays."""
         env = self._env()
+        for key, value in self._ui.items():  # imap.<CODE>.<field> -> IMAP_<CODE>_<FIELD>
+            if key.startswith("imap."):
+                _, code, field_name = key.split(".", 2)
+                env[f"IMAP_{code}_{field_name.upper()}"] = value
         out: dict[str, ImapMailbox] = {}
         for key, host in env.items():
             m = _IMAP_HOST.match(key)

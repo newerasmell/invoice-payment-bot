@@ -19,6 +19,11 @@
     <a href="/admin/notes" class="{{ 'active' if section == 'notes' }}">Note presets</a>
     <a href="/admin/team" class="{{ 'active' if section == 'team' }}">Team</a>
     <a href="/admin/audit" class="{{ 'active' if section == 'audit' }}">Audit log</a>
+    {% if not me or me.role.value == "owner" %}
+    <a href="/admin/settings" class="{{ 'active' if section == 'settings' }}">Settings</a>
+    <a href="/admin/users" class="{{ 'active' if section == 'users' }}">Users</a>
+    {% endif %}
+    <a href="/admin/account" class="{{ 'active' if section == 'account' }}">{{ me.name if me else "My account" }}</a>
     <form method="post" action="/admin/logout">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="linkbtn" type="submit">Log out</button>

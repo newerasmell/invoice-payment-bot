@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set section = "settings" %}
+{% block title %}Settings{% endblock %}
+{% macro field_of(key) %}{% for x in fields if x.spec.key == key %}{{ caller(x) }}{% endfor %}{% endmacro %}
+{% block content %}
+<h1>Settings</h1>
+<p class="sub">Everything this installation needs, set here instead of on the server. Keys and passwords are stored encrypted and never shown again; leave a key field empty to keep the saved one. Changes apply immediately.</p>
+
+<div class="panel" id="telegram">
+  <div class="panel-head"><h2>Telegram bot</h2>
+    {% if bot_username %}<span class="badge ok">running · @{{ bot_username }}</span>{% elif bot_error %}<span class="badge late">{{ bot_error }}</span>{% else %}<span class="badge warn">not set</span>{% endif %}</div>
+  <p class="small muted" style="margin-top:0">Create a bot with <b>@BotFather</b> in Telegram (/newbot), copy the token it gives you and paste it here. The bot is checked with Telegram before it is saved.{% if bot_username %} Your team opens <a href="https://t.me/{{ bot_username }}" target="_blank" rel="noopener">t.me/{{ bot_username }}</a>; invite people from <a href="/admin/team">Team</a>.{% endif %}</p>
+  <form method="post" class="actions">{{ csrf_input(csrf) }}<input type="hidden" name="section" value="telegram">
+    {% call(x) field_of("telegram_bot_token") %}<input type="password" name="telegram_bot_token" placeholder="{{ x.value or '123456:ABC…' }}" autocomplete="off" style="width:340px">{% endcall %}
+    <button class="btn small" type="submit">Check and save</button>
+    {% call(x) field_of("telegram_bot_token") %}{% if x.source == "saved here" %}<label class="check small"><input type="checkbox" name="remove" value="1"> remove</label>{% endif %}{% endcall %}
+  </form>
+</div>
+
+<div class="panel" id="claude">
+  <div class="panel-head"><h2>Claude (reading invoices and messages)</h2>
+    {% call(x) field_of("anthropic_api_key") %}{% if x.is_set %}<span class="badge ok">set {{ x.value }}</span>{% else %}<span class="badge warn">not set</span>{% endif %}{% endcall %}</div>
+  <form method="post" class="actions">{{ csrf_input(csrf) }}<input type="hidden" name="section" value="claude">
+    <input type="password" name="anthropic_api_key" placeholder="sk-ant-…" autocomplete="off" style="width:340px">
+    <button class="btn small" type="submit">Save</button>
+  </form>
+</div>
+
+<div class="panel" id="paynetics">
+  <h2>Bank (Paynetics, read-only)</h2>
+  <p class="small muted" style="margin-top:0">Per company: in its Paynetics panel → Settings → API Tokens → Create. Webhook URL: <code>{{ request.base_url }}webhooks/paynetics</code>. Then put the bank account number in the company's bank account (Test connection on the company page shows it).</p>
+  <table class="list">
+    <thead><tr><th>Company</th><th>Status</th><th>Access token</th><th>Secret key</th><th></th></tr></thead>
+    <tbody>
+    {% for c in companies %}
+    {% set fid = "pay-" ~ c.code %}
+    <tr>
+      <td><form id="{{ fid }}" method="post">{{ csrf_input(csrf) }}<input type="hidden" name="section" value="paynetics"><input type="hidden" name="code" value="{{ c.code }}"></form>
+        <span class="badge">{{ c.company.code }}</span> {{ c.company.legal_name or c.company.name }}</td>
+      <td>{% if c.paynetics %}<span class="badge ok">connected</span> <span class="small muted">{{ "here" if c.paynetics_saved else "server" }}</span>{% else %}<span class="badge">not connected</span>{% endif %}</td>
+      <td><input form="{{ fid }}" type="password" name="access_token" autocomplete="off" placeholder="{{ '••••' if c.paynetics else 'Access-Token' }}"></td>
+      <td><input form="{{ fid }}" type="password" name="secret_key" autocomplete="off" placeholder="{{ '••••' if c.paynetics else 'Secret-Key' }}"></td>
+      <td class="actions" style="justify-content:flex-end"><button form="{{ fid }}" class="btn small" type="submit">Save</button>
+        {% if c.paynetics_saved %}<label class="check small"><input form="{{ fid }}" type="checkbox" name="remove" value="1"> remove</label>{% endif %}
+        <a class="small" href="/admin/companies/{{ c.company.id }}#bank">test</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="panel" id="imap">
+  <h2>Supplier invoices by email (IMAP, read-only)</h2>
+  <p class="small muted" style="margin-top:0">Per company: the mailbox where suppliers send invoices. Gmail: turn on IMAP and use an app password (Google account → Security → App passwords). Nothing in the mailbox is changed or marked as read.</p>
+  {% for c in companies %}
+  <form method="post" class="imap-row">{{ csrf_input(csrf) }}<input type="hidden" name="section" value="imap"><input type="hidden" name="code" value="{{ c.code }}">
+    <div class="imap-name"><span class="badge">{{ c.company.code }}</span>{% if c.imap %} <span class="badge ok">{{ c.imap.user }}</span>{% endif %}</div>
+    <input type="text" name="host" value="{{ c.imap_values.host }}" placeholder="imap.gmail.com">
+    <input type="text" name="user" value="{{ c.imap_values.user }}" placeholder="invoices@company.com">
+    <input type="password" name="password" autocomplete="off" placeholder="{{ '••••' if c.imap_password_saved else 'app password' }}">
+    <input type="text" name="port" value="{{ c.imap_values.port }}" placeholder="993" style="width:70px">
+    <input type="text" name="folder" value="{{ c.imap_values.folder }}" placeholder="INBOX" style="width:100px">
+    <button class="btn small" type="submit">Save</button>
+    {% if c.imap %}<label class="check small"><input type="checkbox" name="remove" value="1"> remove</label>{% endif %}
+  </form>
+  {% endfor %}
+</div>
+
+<form method="post" class="panel" id="general">
+  {{ csrf_input(csrf) }}<input type="hidden" name="section" value="general">
+  <div class="panel-head"><h2>General</h2><button class="btn small" type="submit">Save</button></div>
+  <div class="form-grid">
+  {% for x in fields if x.spec.kind != "secret" and x.spec.key != "claude_model" %}
+    <div class="field">
+      {% if x.spec.kind == "bool" %}
+        <label class="check"><input type="checkbox" name="{{ x.spec.key }}" value="1" {{ 'checked' if x.value }}> {{ x.spec.label }}</label>
+      {% elif x.spec.kind == "choice" %}
+        <label>{{ x.spec.label }}</label>
+        <select name="{{ x.spec.key }}">{% for ch in x.spec.choices %}<option {{ 'selected' if x.value == ch }}>{{ ch }}</option>{% endfor %}</select>
+      {% else %}
+        <label>{{ x.spec.label }}</label>
+        <input type="text" name="{{ x.spec.key }}" value="{{ x.value if x.value is not none else '' }}">
+      {% endif %}
+      {% if x.spec.help %}<div class="hint">{{ x.spec.help }}</div>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</form>
+{% endblock %}

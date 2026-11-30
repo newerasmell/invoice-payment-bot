@@ -734,3 +734,15 @@ def imported(inv, company, next_number: str | None, matched: list) -> str:  # no
     else:
         text += "\nNo payment with its number in the bank yet; Finance shows what is still owed."
     return text
+
+
+# --- team invites --------------------------------------------------------------------------
+
+INVITE_INVALID = "This invite link is not valid any more (used or expired). Ask for a new one."
+
+
+def invite_welcome(name: str, role: str) -> str:
+    return (
+        f"Welcome, {escape(name)}! You are on the team as <b>{escape(role)}</b>.\n"
+        "Send /help to see what I can do."
+    )
