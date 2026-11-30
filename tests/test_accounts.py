@@ -53,13 +53,9 @@ async def _state(db, invoices) -> list[tuple]:  # noqa: ANN001
 async def test_wrong_numbers_are_applied_oldest_first(harness: BotHarness, db, settings) -> None:
     invs = await _invoices(db, settings)
     n = [i.number for i in invs]
-    # The client quotes invoice 4 but pays more than it (the bot asks; we confirm in the
-    # admin), then pays "invoice 1" short (matched automatically as a partial payment).
+    # The client quotes invoice 4 but pays more than it, then pays "invoice 1" short. Both are
+    # from the client, so both go to their account automatically, oldest invoice first.
     await harness.send_raw(f'/dev_simulate_incoming X 143977 "Nove Solida Ltd" {n[3]}')
-    async with db.session() as s:
-        bt = await s.scalar(select(BankTransfer))
-        await psync.link_transfer(s, bt, await s.get(Invoice, invs[3].id), "admin:web")
-        await s.commit()
     await harness.send_raw(f'/dev_simulate_incoming X 20168 "Nove Solida Ltd" {n[0]}')
     # 164,145 received: invoices 1 and 2 paid, 3 partly, 4 and 5 open.
     assert await _state(db, invs) == [
@@ -88,12 +84,6 @@ async def test_full_payment_leaves_difference_on_latest(db, bank, settings) -> N
             reference="transfer",
         )
         await psync.sync_one(db, bank, t.external_id, settings)
-    async with db.session() as s:
-        for bt in (await s.scalars(select(BankTransfer).order_by(BankTransfer.id))).all():
-            await psync.link_transfer(
-                s, bt, await s.get(Invoice, invs[0].id), "admin:web", move=True
-            )
-        await s.commit()
     state = await _state(db, invs)
     assert [st for st, _ in state[:4]] == ["PAID"] * 4
     assert state[4] == ("APPROVED", Decimal("70977.76"))  # 5,000.00 still due on the latest

@@ -218,12 +218,9 @@ async def test_instalments_then_overpayment(harness: BotHarness, db, settings) -
             Decimal("0.00"),
         )
 
-    # More than due with the number in the reason: a human decides; confirming records it.
+    # More than due, from the client: it goes to their account; the extra is overpaid.
     other = await _sent_invoice(db, settings, "300")
     calls = await harness.send_raw(f'/dev_simulate_incoming X 350 "Client Ltd" {other.number}')
-    [review] = [c for c in calls if isinstance(c, SendMessage) and "Which invoice" in c.text]
-    ok = review.reply_markup.inline_keyboard[0][0].callback_data
-    calls = await harness.click(ok)
     assert any("overpaid by 50.00 EUR" in t for t in texts_of(calls))
     async with db.session() as s:
         got = await s.get(Invoice, other.id)

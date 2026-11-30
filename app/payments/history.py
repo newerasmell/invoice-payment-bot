@@ -47,23 +47,34 @@ def _cutoff(settings: Settings) -> datetime:
     return datetime.now(UTC) - timedelta(hours=settings.poll_lookback_hours)
 
 
-async def missing_days(db: Database, provider: str, since: date, until: date) -> list[date]:
+def history_companies(bank: BankProvider) -> list[str]:
+    """Whose history is tracked: each Paynetics company separately; the mock bank as one."""
+    return sorted(getattr(bank, "clients", {}) or {}) or [""]
+
+
+async def missing(
+    db: Database, bank: BankProvider, since: date, until: date
+) -> dict[date, list[str]]:
+    """Day -> the companies whose transfers for that day have not been fetched yet."""
+    companies = history_companies(bank)
     async with db.session() as s:
         done = set(
             (
-                await s.scalars(
-                    select(BankDay.day).where(
-                        BankDay.provider == provider, BankDay.day >= since, BankDay.day <= until
+                await s.execute(
+                    select(BankDay.day, BankDay.company).where(
+                        BankDay.provider == bank.name, BankDay.day >= since, BankDay.day <= until
                     )
                 )
             ).all()
         )
-    days, d = [], since
+    out: dict[date, list[str]] = {}
+    d = since
     while d <= until:
-        if d not in done:
-            days.append(d)
+        todo = [c for c in companies if (d, c) not in done]
+        if todo:
+            out[d] = todo
         d += timedelta(days=1)
-    return days
+    return out
 
 
 async def load_history(
@@ -80,14 +91,17 @@ async def load_history(
     cutoff = _cutoff(settings)
     last_full_day = (cutoff - timedelta(days=1)).date()  # later days may still change
     try:
-        days = await missing_days(db, bank.name, since, last_full_day)
-        state.days_total = len(days)
-        for day in days:
+        todo = await missing(db, bank, since, last_full_day)
+        state.days_total = len(todo)
+        for day, companies in todo.items():
             async with psync._sync_lock:  # one day at a time: the poller is never held long
                 if isinstance(bank, PayneticsProvider):
                     async with db.session() as s:
                         bank.accounts_by_code = await psync._accounts_by_code(s)
-                transfers = await bank.transfers_on_day(day)
+                if getattr(bank, "clients", None):  # one connection per company
+                    transfers = await bank.transfers_on_day(day, companies)
+                else:
+                    transfers = await bank.transfers_on_day(day)
                 async with db.session() as s:
                     for t in transfers:
                         existed = await psync.find_transfer(s, bank.name, t.external_id)
@@ -98,7 +112,17 @@ async def load_history(
                         if bt.processed_at is None and (booked is None or booked < cutoff):
                             bt.processed_at = datetime.now(UTC)  # recorded, not acted on
                         state.added += existed is None
-                    s.add(BankDay(provider=bank.name, day=day, transfers=len(transfers)))
+                    for code in companies:
+                        s.add(
+                            BankDay(
+                                provider=bank.name,
+                                company=code,
+                                day=day,
+                                transfers=sum(1 for t in transfers if (t.owner_code or "") == code)
+                                if code
+                                else len(transfers),
+                            )
+                        )
                     await s.commit()
             state.days_done += 1
             state.seen += len(transfers)
@@ -152,7 +176,7 @@ async def history_forever(
             since = await needed_since(db)
             if since and not state.running:
                 last = (_cutoff(settings) - timedelta(days=1)).date()
-                if await missing_days(db, bank.name, since, last):
+                if await missing(db, bank, since, last):
                     log.info("loading bank history since %s", since)
                     await load_history(db, bank, settings, since, state, automatic=True)
         except asyncio.CancelledError:

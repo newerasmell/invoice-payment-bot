@@ -337,3 +337,26 @@ async def test_amount_adjusted_backfill(tmp_path: Path) -> None:
     with sqlite3.connect(db) as conn:
         rows = conn.execute("SELECT id, amount_adjusted FROM invoices ORDER BY id").fetchall()
         assert rows == [(1, 50), (2, 12000), (3, None)]
+
+
+async def test_bank_days_become_per_company(tmp_path: Path) -> None:
+    import asyncio
+
+    from alembic import command
+
+    from app.db.migrate import alembic_config
+
+    db = tmp_path / "m.db"
+    url = f"sqlite+aiosqlite:///{db}"
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "c7b9b7d42341")
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO bank_days (provider, day, transfers, fetched_at)"
+            " VALUES ('paynetics', '2026-03-01', 4, '2026-11-28')"
+        )
+    await upgrade_to_head(url)
+    with sqlite3.connect(db) as conn:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(bank_days)")]
+        assert "company" in cols
+        # The shared rows are dropped so every company's days are fetched again once.
+        assert conn.execute("SELECT count(*) FROM bank_days").fetchone() == (0,)

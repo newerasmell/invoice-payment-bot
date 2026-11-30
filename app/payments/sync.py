@@ -295,6 +295,17 @@ async def _match(session: AsyncSession, bt: BankTransfer) -> PaymentEvent | None
         settled = await _paid_by_number(session, bt)
         if settled is not None:
             result = MatchResult(MatchConfidence.HIGH, settled, "reference (client account)")
+    if result.confidence != MatchConfidence.HIGH:
+        # No certain invoice, but the payer is exactly one of our clients: the money goes to
+        # that client's account, oldest invoice first.
+        target = await account_by_payer(session, bt)
+        if target is not None:
+            if (
+                result.invoice is not None
+                and result.invoice.counterparty_id == target.counterparty_id
+            ):
+                target = result.invoice  # keep the invoice it quotes when it is theirs
+            result = MatchResult(MatchConfidence.HIGH, target, "payer (client account)")
     auto = result.confidence == MatchConfidence.HIGH and result.invoice is not None
     session.add(
         PaymentMatch(
@@ -321,6 +332,35 @@ async def _match(session: AsyncSession, bt: BankTransfer) -> PaymentEvent | None
     return PaymentEvent(
         "paid" if auto else "review", bt.id, bt.company_id, result, result.candidates
     )
+
+
+async def account_by_payer(session: AsyncSession, bt: BankTransfer) -> Invoice | None:
+    """The oldest invoice of the one client of this company whose name or IBAN is the payer's
+    (None when no client or several clients match)."""
+    from app.payments.matching import payer_matches
+
+    if not (bt.payer_name or bt.payer_account) or bt.company_id is None:
+        return None
+    rows = (
+        await session.execute(
+            select(Invoice, Counterparty)
+            .join(Counterparty, Counterparty.id == Invoice.counterparty_id)
+            .where(
+                Invoice.issuer_id == bt.company_id,
+                Invoice.currency == bt.currency,
+                Invoice.kind == "invoice",
+                Invoice.status.in_((*_OPEN, InvoiceStatus.PAID)),
+            )
+        )
+    ).all()
+    by_client: dict[int, list[Invoice]] = {}
+    for inv, client in rows:
+        if payer_matches(client, bt.payer_name, bt.payer_account):
+            by_client.setdefault(client.id, []).append(inv)
+    if len(by_client) != 1:
+        return None
+    invoices = next(iter(by_client.values()))
+    return min(invoices, key=lambda i: (i.issue_date is None, i.issue_date, i.number or "", i.id))
 
 
 async def _paid_by_number(session: AsyncSession, bt: BankTransfer) -> Invoice | None:

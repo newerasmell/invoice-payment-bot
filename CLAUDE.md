@@ -362,11 +362,15 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
 - Fixed: Paynetics `GET /accounts/{account}` returns `data` as a list in production.
 - Startup applies oldest-first once (`accounts.ensure_initialized`, AuditLog
   `accounts.initialized`).
-- Bank history is fetched one day at a time (`provider.transfers_on_day`); every finished day is
-  stored in `BankDay`, so loads resume after restarts and never repeat a day.
+- Bank history is fetched one day at a time (`provider.transfers_on_day(day, companies)`); every
+  finished day is stored in `BankDay` **per company** (a company connected later still gets its
+  own history), so loads resume after restarts and never repeat a day.
   `history.history_forever` (every `HISTORY_CHECK_SECONDS`, `HISTORY_AUTO`) keeps it covering a
   week before the oldest issued invoice (≤ 1 year); days inside the polling window are left to
   the poller.
+- A payment whose payer is exactly one client of the company (name or IBAN) goes to that
+  client's account automatically, live (`sync.account_by_payer` in `_match`) and in
+  `auto_reconcile`; the quoted invoice is kept when it belongs to the same client.
 - `IgnoredPayer` (per company, normalised name): "Not an invoice → always for this payer";
   `sync._match` files their payments silently as dismissed; refused for payers that are clients
   with invoices.

@@ -151,3 +151,74 @@ async def test_history_is_recorded_not_acted_on(db, bank, settings) -> None:
     # Loading again fetches nothing: every day is remembered (also across restarts).
     await load_history(db, bank, settings, date.today() - timedelta(days=120), state)
     assert (state.days_total, state.seen, state.added) == (0, 0, 0)
+
+
+async def test_a_company_connected_later_gets_its_own_history(db, settings) -> None:
+    """Production 2026-11-30: days fetched for TPL were treated as done for NSOL too."""
+    from app.bank.base import Transfer
+    from app.payments.history import missing
+
+    class TwoCompanies:
+        name = "fake"
+
+        def __init__(self, codes: list[str]) -> None:
+            self.clients = dict.fromkeys(codes)
+            self.asked: list[tuple] = []
+
+        async def transfers_on_day(self, day, companies=None):  # noqa: ANN001, ANN202
+            self.asked.append((day, tuple(companies or ())))
+            return [
+                Transfer(
+                    external_id=f"{c}:{day}",
+                    direction=TransferDirection.INCOMING,
+                    status="processed",
+                    amount=Decimal("10"),
+                    currency="EUR",
+                    owner_code=c,
+                    payer_name="Someone",
+                    booked_at=datetime.combine(day, datetime.min.time(), UTC),
+                )
+                for c in companies or self.clients
+            ]
+
+    since = date.today() - timedelta(days=10)
+    until = date.today() - timedelta(days=3)
+    one = TwoCompanies(["TPL"])
+    state = HistoryState()
+    await load_history(db, one, settings, since, state)
+    assert state.error is None and state.days_done >= 8
+    two = TwoCompanies(["NSOL", "TPL"])  # NSOL connected later
+    todo = await missing(db, two, since, until)
+    assert set(todo) == {since + timedelta(days=i) for i in range(8)}
+    assert all(v == ["NSOL"] for v in todo.values())
+    await load_history(db, two, settings, since, state)
+    assert all(companies == ("NSOL",) for _, companies in two.asked)
+    assert await missing(db, two, since, until) == {}
+
+
+async def test_old_payment_from_a_client_goes_to_their_account(db, bank, settings) -> None:
+    from app.payments.reconcile import auto_reconcile
+
+    inv = await _invoice(db, settings, "500", due_days_ago=10)
+    async with db.session() as s:
+        client = await s.get(Counterparty, inv.counterparty_id)
+        s.add(
+            BankTransfer(
+                provider="mock",
+                external_id="H1",
+                raw_json={},
+                direction=TransferDirection.INCOMING,
+                status="processed",
+                amount=Decimal("500"),
+                currency="EUR",
+                payer_name=client.name.upper(),
+                reference="thank you",
+                company_id=inv.issuer_id,
+                processed_at=datetime.now(UTC),
+                booked_at=datetime.now(UTC),
+            )
+        )
+        await s.commit()
+        [r] = await auto_reconcile(s)
+        await s.commit()
+        assert r.invoice.id == inv.id and r.fully_paid

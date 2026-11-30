@@ -135,10 +135,15 @@ async def test_reconcile_old_payments_after_import(db, bank, settings, tmp_path)
         )
         matched = await auto_reconcile(s, x.id)
         await s.commit()
-        assert [m.transfer.amount for m in matched] == [Decimal("700.00"), Decimal("500.00")]
-        assert matched[-1].fully_paid
+        # Two quote the invoice; the third ("unrelated") is still from the client, so it goes
+        # to their account too and shows up as overpaid.
+        assert [m.transfer.amount for m in matched] == [
+            Decimal("700.00"),
+            Decimal("500.00"),
+            Decimal("90.00"),
+        ]
         inv = await s.get(Invoice, r.invoice.id)
-        assert inv.status == InvoiceStatus.PAID and inv.paid == Decimal("1200.00")
+        assert inv.status == InvoiceStatus.PAID and inv.remaining == Decimal("-90.00")
         assert await auto_reconcile(s, x.id) == []  # nothing certain left
 
 

@@ -456,14 +456,16 @@ class BankTransfer(Timestamped, Base):
 
 
 class BankDay(Base):
-    """A day of bank transfers already fetched in full (history loading), so restarts and
-    later loads never fetch it again."""
+    """A day of one company's bank transfers already fetched in full (history loading), so
+    restarts and later loads never fetch it again. Per company: a company connected later
+    still gets its own history."""
 
     __tablename__ = "bank_days"
-    __table_args__ = (UniqueConstraint("provider", "day"),)
+    __table_args__ = (UniqueConstraint("provider", "company", "day"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     provider: Mapped[str] = mapped_column(String(32))
+    company: Mapped[str] = mapped_column(String(32), default="", server_default="")
     day: Mapped[date] = mapped_column(Date)
     transfers: Mapped[int] = mapped_column(Integer, default=0)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

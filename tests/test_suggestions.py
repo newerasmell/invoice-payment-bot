@@ -35,7 +35,41 @@ async def _invoice(db, settings, amount: str, client: str) -> Invoice:  # noqa: 
         return inv
 
 
-async def _pay(db, bank, settings, amount: str, who: str, ref: str = "thanks") -> int:  # noqa: ANN001
+async def _pay(  # noqa: PLR0913
+    db,
+    bank,
+    settings,
+    amount: str,
+    who: str,
+    ref: str = "thanks",
+    history: bool = True,  # noqa: ANN001
+) -> int:
+    """A received payment. history=True records it like a bank-history row (processed, not
+    matched), which is where suggestions are needed; otherwise it goes through matching."""
+    if history:
+        from datetime import UTC, datetime
+
+        from app.db.models import BankTransfer
+
+        async with db.session() as s:
+            x = await s.scalar(select(Company.id).where(Company.code == "X"))
+            bt = BankTransfer(
+                provider="mock",
+                external_id=f"H{amount}{who}",
+                raw_json={},
+                direction=TransferDirection.INCOMING,
+                status="processed",
+                amount=Decimal(amount),
+                currency="EUR",
+                payer_name=who,
+                reference=ref,
+                company_id=x,
+                processed_at=datetime.now(UTC),
+                booked_at=datetime.now(UTC),
+            )
+            s.add(bt)
+            await s.commit()
+            return bt.id
     t = await bank.simulate(
         direction=TransferDirection.INCOMING,
         account="41411111111",
@@ -59,7 +93,7 @@ async def test_suggestions_and_actions(db, bank, settings) -> None:
     fees = await _pay(db, bank, settings, "2295.50", "Northwind Trading Ltd")
     s1 = await _pay(db, bank, settings, "400", "Blue Harbor OOD")
     s2 = await _pay(db, bank, settings, "350", "Blue Harbor OOD")
-    await _pay(db, bank, settings, "9895", "Acme Logistics EAD", ref=f"{c.number}")
+    await _pay(db, bank, settings, "9895", "Acme Logistics EAD", ref=f"{c.number}", history=False)
     await _pay(db, bank, settings, "77", "Nobody Ltd")
     async with db.session() as s:
         tips = await suggestions.build(s, date.today())

@@ -60,7 +60,9 @@ class BankProvider(Protocol):
 
     async def get_transfer(self, transfer_id: str) -> Transfer: ...
 
-    async def transfers_on_day(self, day: date) -> list[Transfer]: ...
+    async def transfers_on_day(
+        self, day: date, companies: list[str] | None = None
+    ) -> list[Transfer]: ...
 
     async def get_statement(
         self, account: str, date_from: datetime, date_to: datetime

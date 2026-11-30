@@ -263,10 +263,14 @@ class PayneticsProvider:
                     seen.setdefault(t.external_id, t)
         return list(seen.values())
 
-    async def transfers_on_day(self, day: date) -> list[Transfer]:
-        """Every company's transfers of one calendar day (history loading, one day at a time)."""
+    async def transfers_on_day(
+        self, day: date, companies: list[str] | None = None
+    ) -> list[Transfer]:
+        """Transfers of one calendar day as seen by each company (or only the given ones)."""
         seen: dict[str, Transfer] = {}
         for code, client in self.clients.items():
+            if companies is not None and code not in companies:
+                continue
             ours = self.accounts_by_code.get(code, set())
             for raw in await client.transfers_on(day):
                 if raw.get("transferId"):

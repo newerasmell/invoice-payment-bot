@@ -95,7 +95,9 @@ class MockBankProvider:
             rows = (await s.scalars(q.order_by(MockBankTransfer.created))).all()
         return [_to_transfer(r) for r in rows]
 
-    async def transfers_on_day(self, day: date) -> list[Transfer]:
+    async def transfers_on_day(
+        self, day: date, companies: list[str] | None = None
+    ) -> list[Transfer]:
         start = datetime.combine(day, time.min, UTC)
         q = select(MockBankTransfer).where(
             MockBankTransfer.created >= start, MockBankTransfer.created < start + timedelta(days=1)

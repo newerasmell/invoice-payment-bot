@@ -1384,9 +1384,11 @@ async def _days_known(request: Request, session: DB) -> tuple:
 
     return (
         await session.execute(
-            select(_func.min(BankDay.day), _func.max(BankDay.day), _func.count(BankDay.id)).where(
-                BankDay.provider == request.app.state.bank.name
-            )
+            select(
+                _func.min(BankDay.day),
+                _func.max(BankDay.day),
+                _func.count(_func.distinct(BankDay.day)),
+            ).where(BankDay.provider == request.app.state.bank.name)
         )
     ).one()
 
