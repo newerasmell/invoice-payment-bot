@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Accountant export{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Accountant export</h1>
+  <p class="sub">One ZIP per month: every issued invoice and credit note as PDF, plus <code>invoices.csv</code>, <code>bank.csv</code> and <code>payments-to-make.csv</code> (open in Excel).</p></div></div>
+<form method="get" action="/admin/export.zip" class="panel" style="max-width:620px">
+  <div class="form-grid">
+    <div class="field"><label for="f-month">Month</label><input id="f-month" type="month" name="month" value="{{ default.strftime('%Y-%m') }}" max="{{ today.strftime('%Y-%m') }}" required></div>
+    <div class="field"><label for="f-co">Company</label><select id="f-co" name="company"><option value="">All companies</option>{% for c in companies %}<option value="{{ c.id }}">{{ c.code }} · {{ c.legal_name or c.name }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="actions" style="margin-top:16px"><button class="btn" type="submit">Download ZIP</button></div>
+</form>
+{% endblock %}

@@ -18,12 +18,12 @@
 </div>
 {% endif %}
 
-<form method="get" class="row" style="margin-bottom:14px">
-  <input type="search" name="q" value="{{ q }}" placeholder="Search by name, company ID or email" style="max-width:340px">
+<form method="get" class="filterbar">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search by name, company ID or email">
   <input type="hidden" name="show" value="{{ show }}">
-  <nav class="tabs" style="margin:0;border:0">
+  <nav class="seg" aria-label="Filter">
     <a href="?show=active{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if show == 'active' }}">Active</a>
-    <a href="?show=archived{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if show == 'archived' }}">Archived <span class="muted">{{ archived_count }}</span></a>
+    <a href="?show=archived{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if show == 'archived' }}">Archived <span class="count">{{ archived_count }}</span></a>
     <a href="?show=all{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if show == 'all' }}">All</a>
   </nav>
 </form>

@@ -88,7 +88,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
   border-radius: var(--radius-sm); font-weight: 500; text-align: left; }
 .nav .linkbtn:hover { background: var(--hover); color: var(--text); }
 .topbar { display: none; }
-main { padding: 28px clamp(16px, 3vw, 40px) 72px; min-width: 0; max-width: 1280px; width: 100%; }
+main { padding: 28px clamp(16px, 3vw, 48px) 72px; min-width: 0; max-width: 1760px; width: 100%; }
 
 /* --- type ---------------------------------------------------------------------------- */
 h1 { font-size: 22px; line-height: 1.25; font-weight: 650; letter-spacing: -.015em; margin: 0 0 4px; }
@@ -187,7 +187,8 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 table.list { width: 100%; border-collapse: collapse; }
 table.list th { text-align: left; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
   color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--panel-2); }
-table.list td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.list td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.list td .code { margin-right: 8px; }
 table.list tbody tr:hover td { background: var(--panel-2); }
 table.list tr:last-child td { border-bottom: 0; }
 table.list td.r, table.list th.r { text-align: right; white-space: nowrap; }
@@ -230,10 +231,28 @@ a.todo:hover { text-decoration: none; } a.todo:hover .todo-title { color: var(--
 .todo-title { font-weight: 550; } .todo-count { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
 
 /* --- tabs ---------------------------------------------------------------------------- */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 18px; overflow-x: auto; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 18px; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
 .tabs a { padding: 8px 12px; color: var(--muted); font-weight: 550; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tabs a:hover { color: var(--text); text-decoration: none; }
 .tabs a.active { color: var(--text); border-bottom-color: var(--accent); }
+
+/* --- row actions: never make a <td> itself flex (it breaks the row lines) ------------ */
+.row-actions { display: inline-flex; gap: 4px; align-items: center; justify-content: flex-end; white-space: nowrap; }
+td.actions { display: table-cell; text-align: right; white-space: nowrap; }
+td.actions > * { margin: 2px 0 2px 6px; }
+
+/* --- filter bar: search + segmented control (wraps, never scrolls) ------------------ */
+.filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
+.filterbar input[type=search] { flex: 1 1 220px; max-width: 360px; min-width: 0; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--sunken);
+  border: 1px solid var(--line); border-radius: 9px; }
+.seg a { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 6px;
+  color: var(--muted); font-weight: 550; font-size: 13px; white-space: nowrap; }
+.seg a:hover { color: var(--text); text-decoration: none; }
+.seg a.active { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.seg .count { font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.seg a.active .count { color: var(--muted); }
 
 /* --- side panel (drawer) ------------------------------------------------------------- */
 dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(560px, 100vw); max-width: 100vw;
@@ -295,6 +314,7 @@ dialog.cmdk::backdrop { background: rgba(10, 12, 16, .3); }
 .danger-zone { border-color: var(--danger-line); }
 table.import input[type=text] { padding: 5px 7px; font-size: 13px; }
 table.import td { vertical-align: top; }
+.form-grid .check { min-height: 36px; }
 table.import tr.warn-row td { border-top: 0; padding-top: 0; }
 .imp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin: 8px 0 12px; }
 .imp-cards { display: grid; gap: 12px; margin-bottom: 12px; }
@@ -338,11 +358,15 @@ table.import tr.warn-row td { border-top: 0; padding-top: 0; }
 .imap-row { display: grid; grid-template-columns: 90px minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr) 70px 90px auto auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .imap-row:first-of-type { border-top: 0; }
 .imap-row input { width: 100% !important; }
-.checklist .steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 18px; }
-.checklist .steps li { display: flex; align-items: center; gap: 10px; }
-.checklist .dot { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; border: 1px solid var(--line-2); color: var(--muted); }
-.checklist li.done .dot { background: var(--ok); border-color: var(--ok); color: #fff; }
-.checklist li.done span:last-child { color: var(--muted); text-decoration: line-through; }
+.checklist .steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 24px; }
+.checklist .steps li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; line-height: 22px; }
+.checklist .steps li > :last-child { min-width: 0; }
+.checklist .dot { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; display: inline-grid; place-items: center;
+  font-size: 11.5px; font-weight: 650; border: 1px solid var(--line-2); color: var(--muted); background: var(--panel); }
+.checklist li.done .dot { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+.checklist li.done span:last-child { color: var(--muted); }
+.checklist li:not(.done) a { font-weight: 550; }
 .statement-row td { font-variant-numeric: tabular-nums; }
 
 /* --- responsive ---------------------------------------------------------------------- */
@@ -362,6 +386,12 @@ table.import tr.warn-row td { border-top: 0; padding-top: 0; }
   body.nav-open .nav { transform: none; }
   body.nav-open::after { content: ""; position: fixed; inset: 0; z-index: 30; background: rgba(10, 12, 16, .35); }
   main { padding: 18px 16px 56px; }
+  .panel { overflow-x: auto; }
+  .kv th { white-space: normal; }
+  pre, code { white-space: pre-wrap; word-break: break-word; }
+  table.list.stack-sm td.r { text-align: left; }
+  table.list.stack-sm .row-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 4px; }
+  table.list.stack-sm td input, table.list.stack-sm td select { max-width: 100%; }
   .form-grid { grid-template-columns: 1fr; }
   .page-head .actions { width: 100%; }
   /* tables become stacked cards on phones */
@@ -374,3 +404,10 @@ table.import tr.warn-row td { border-top: 0; padding-top: 0; }
 @media (max-width: 640px) { .pick-item { grid-template-columns: 20px 1fr auto; } .pick-item .muted, .pick-amt { display: none; } .pay-state { text-align: left; } }
 @media (max-width: 520px) { .imp-grid { grid-template-columns: 1fr; } .imp-grid .imp-wide { grid-column: auto; } .kpis { grid-template-columns: 1fr 1fr; } .kpi-value { font-size: 18px; } }
 @media print { .nav, .topbar, .actions, .no-print { display: none !important; } .shell { display: block; } body { background: #fff; } .panel { box-shadow: none; } }
+
+/* controls in one row share one height */
+input[type=text], input[type=password], input[type=number], input[type=email], input[type=date], input[type=search],
+input[type=url], input[type=tel], input[type=month], select { min-height: 36px; }
+input[type=month] { width: 100%; border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 7px 10px; font: inherit; background: var(--panel); color: var(--text); }
+.fin-filters .btn, .audit-filters .btn, .filterbar .btn { min-height: 36px; }
+.fin-filters > .btn, .fin-filters > div > .btn { align-self: end; }

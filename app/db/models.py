@@ -662,3 +662,29 @@ class TeamInvite(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_by: Mapped[int | None] = mapped_column(BigInteger)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RecurringInvoice(Timestamped, Base):
+    """A draft created automatically on a schedule (monthly, quarterly, yearly). It is only a
+    DRAFT: approvers get it in Telegram and approve it like any other invoice."""
+
+    __tablename__ = "recurring_invoices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issuer_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    counterparty_id: Mapped[int] = mapped_column(ForeignKey("counterparties.id"), index=True)
+    currency: Mapped[str] = mapped_column(String(3))
+    vat_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    include_vat: Mapped[bool] = mapped_column(Boolean, default=False)
+    due_in_days: Mapped[int | None] = mapped_column(Integer)
+    notes: Mapped[str | None] = mapped_column(Text)
+    # [{"description", "quantity", "unit_price", "unit"}]; {month} {year} {period} are filled in.
+    lines: Mapped[list[dict[str, str]]] = mapped_column(JSON)
+    every_months: Mapped[int] = mapped_column(Integer, default=1)
+    day_of_month: Mapped[int] = mapped_column(Integer, default=1)
+    next_date: Mapped[date] = mapped_column(Date)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_invoice_id: Mapped[int | None] = mapped_column(Integer)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(128))

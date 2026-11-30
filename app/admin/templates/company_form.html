@@ -63,7 +63,7 @@
     <a class="btn secondary small" href="/admin/companies/{{ company.id }}/accounts/new">+ Add account</a>
   </div>
   {% if company.bank_accounts %}
-  <table class="list">
+  <table class="list stack-sm">
     <thead><tr><th>Label</th><th>Currency</th><th>IBAN</th><th>Bank</th><th>Bank API account</th><th></th></tr></thead>
     <tbody>
     {% for a in company.bank_accounts %}
@@ -106,7 +106,7 @@
     {% else %}
     <div class="flash">Connected{% if bank_test.profile.name %} as <b>{{ bank_test.profile.name }}</b>{% endif %}.</div>
     {% if bank_test.accounts %}
-    <table class="list">
+    <table class="list stack-sm">
       <thead><tr><th>Account number</th><th>Name</th><th style="text-align:right">Balance</th><th>Linked here</th></tr></thead>
       <tbody>
       {% for a, linked in bank_test.accounts %}

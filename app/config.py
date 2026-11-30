@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # Storage
     database_url: str = "sqlite+aiosqlite:///./data/app.db"
     companies_file: Path = Path("config/companies.yaml")
+    # Daily database backups (kept next to the database, i.e. on the persistent disk).
+    backups_enabled: bool = True
+    backup_dir: Path | None = None  # default: "backups" next to the database file
+    backup_keep: int = 14
 
     # Bank
     bank_provider: BankProviderName = BankProviderName.MOCK

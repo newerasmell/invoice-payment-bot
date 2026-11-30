@@ -103,17 +103,17 @@
       {% endfor %}
     {% endfor %}
   </div>
-  <table class="list">
+  <table class="list stack-sm">
     <thead><tr><th>No</th><th>Issuer → Client</th><th class="r">Total</th><th class="r">Paid</th><th class="r">Still due</th><th>Due date</th><th></th></tr></thead>
     <tbody>
     {% for o in open.rows %}
     <tr>
-      <td class="mono"><a href="/admin/invoices/{{ o.invoice.id }}/pdf" target="_blank">{{ o.invoice.number }}</a></td>
-      <td><span class="badge">{{ o.company }}</span> → <a href="/admin/finance/account?issuer={{ o.invoice.issuer_id }}&client={{ o.invoice.counterparty_id }}&currency={{ o.invoice.currency }}">{{ o.client }}</a></td>
-      <td class="r">{{ money(o.invoice.amount_gross) }}</td>
-      <td class="r">{% if o.invoice.paid %}{{ money(o.invoice.paid) }}{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td class="r"><b>{{ money(o.invoice.remaining, o.invoice.currency) }}</b></td>
-      <td class="small">{{ o.invoice.due_date.strftime("%d.%m.%Y") if o.invoice.due_date else "" }}</td>
+      <td class="mono"><a href="/admin/invoices/{{ o.invoice.id }}">{{ o.invoice.number }}</a></td>
+      <td><span class="code">{{ o.company }}</span> → <a href="/admin/finance/account?issuer={{ o.invoice.issuer_id }}&client={{ o.invoice.counterparty_id }}&currency={{ o.invoice.currency }}">{{ o.client }}</a></td>
+      <td class="r" data-label="Total">{{ money(o.invoice.amount_gross) }}</td>
+      <td class="r" data-label="Paid">{% if o.invoice.paid %}{{ money(o.invoice.paid) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="r" data-label="Still due"><b>{{ money(o.invoice.remaining, o.invoice.currency) }}</b></td>
+      <td class="small" data-label="Due">{{ o.invoice.due_date.strftime("%d.%m.%Y") if o.invoice.due_date else "" }}</td>
       <td>{% if o.days_late > 0 %}<span class="badge late">{{ o.days_late }} days late</span>{% elif o.invoice.partially_paid %}<span class="badge">part paid</span>{% endif %}</td>
     </tr>
     {% endfor %}
@@ -128,11 +128,11 @@
 <div class="panel">
   <div class="panel-head" id="payables"><h2>We still have to pay</h2><span class="muted small">open payment instructions</span></div>
   {% if payables %}
-  <table class="list">
+  <table class="list stack-sm">
     <thead><tr><th>#</th><th>From → To</th><th class="r">Amount</th><th>Reference</th><th>Due</th><th>Status</th></tr></thead>
     <tbody>
     {% for i, code in payables %}
-    <tr><td class="mono">{{ i.id }}</td><td><span class="badge">{{ code }}</span> → {{ i.to_name }}</td><td class="r">{{ money(i.amount, i.currency) }}</td>
+    <tr><td class="mono">{{ i.id }}</td><td><span class="code">{{ code }}</span>{{ i.to_name }}</td><td class="r">{{ money(i.amount, i.currency) }}</td>
       <td class="small mono">{{ i.reference }}</td><td class="small">{{ i.due_date.strftime("%d.%m.%Y") if i.due_date else "" }}</td>
       <td><span class="badge">{{ "approved, waiting for the bank" if i.status.value == "AWAITING_BANK" else ("waiting for approval" if i.status.value == "PROPOSED" else i.status.value) }}</span></td></tr>
     {% endfor %}
@@ -147,16 +147,16 @@
     <a class="btn secondary small" href="/admin/finance/transfers.csv{{ '?' + csv_query if csv_query }}">Export CSV</a>
   </div>
   {% if rows %}
-  <table class="list">
+  <table class="list stack-sm">
     <thead><tr><th>Date</th><th>Company</th><th>Counterparty</th><th>Reference</th><th class="r">Amount</th><th>Linked to</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
       <td class="small" style="white-space:nowrap">{{ r.when.strftime("%d.%m.%Y") }}</td>
-      <td><span class="badge">{{ r.company }}</span></td>
-      <td>{{ r.counterparty }}</td>
+      <td><span class="code">{{ r.company }}</span></td>
+      <td data-label="From/to">{{ r.counterparty }}</td>
       <td class="small muted ref">{{ r.bt.reference or "" }}</td>
-      <td class="r" style="white-space:nowrap">{{ money(r.signed, r.bt.currency) }}</td>
+      <td class="r" style="white-space:nowrap" data-label="Amount">{{ money(r.signed, r.bt.currency) }}</td>
       <td>
         {% if r.link == "invoice" %}<span class="badge ok">invoice {{ r.label }}</span>
         {% elif r.link == "instruction" %}<span class="badge ok">payment {{ r.label }}</span>

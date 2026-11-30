@@ -72,6 +72,14 @@ class Runtime:
 
             self.tasks.append(asyncio.create_task(inbox_forever(settings, db, self.bot)))
         if settings.reminders_enabled:
+            from app.invoices.recurring import recurring_forever
+
+            self.tasks.append(asyncio.create_task(recurring_forever(settings, db, self.bot)))
+        if settings.backups_enabled:
+            from app.backups import backup_forever
+
+            self.tasks.append(asyncio.create_task(backup_forever(settings)))
+        if settings.reminders_enabled:
             self.tasks.append(asyncio.create_task(remind_forever(settings, db, self.bot)))
 
     async def stop(self) -> None:

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import post_button %}
+{% block title %}Recurring invoices{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Recurring invoices</h1><p class="sub">On each date a draft is created and sent to the approvers in Telegram. Nothing is approved or sent automatically.</p></div>
+  <a class="btn" href="/admin/recurring/new"><svg class="i"><use href="#i-plus"/></svg>New schedule</a>
+</div>
+<div class="panel flush">
+  {% if rows %}
+  <table class="list stack-sm">
+    <thead><tr><th>Client</th><th>From</th><th>Schedule</th><th>Next draft</th><th class="r">Amount</th><th>Last run</th><th class="r"></th></tr></thead>
+    <tbody>
+    {% for r, code, client in rows %}
+    <tr data-href="/admin/recurring/{{ r.id }}" class="{{ 'muted' if not r.enabled }}">
+      <td><b>{{ client }}</b>{% if not r.enabled %} <span class="badge grey">paused</span>{% endif %}</td>
+      <td data-label="From"><span class="code">{{ code }}</span></td>
+      <td class="small" data-label="Schedule">{{ schedules.get(r.every_months, "Every %d months" % r.every_months) }}, day {{ r.day_of_month }}</td>
+      <td class="small" data-label="Next">{{ r.next_date.strftime("%d.%m.%Y") }}</td>
+      <td class="r num" data-label="Amount">{{ total(r) | money }} <span class="cur">{{ r.currency }}{% if r.include_vat %} incl. VAT{% endif %}</span></td>
+      <td class="small" data-label="Last run">{% if r.last_error %}<span class="badge err" title="{{ r.last_error }}">failed</span> <span class="muted">{{ r.last_error[:60] }}</span>{% elif r.last_invoice_id %}<a href="/admin/invoices/{{ r.last_invoice_id }}">draft #{{ r.last_invoice_id }}</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td class="r"><div class="row-actions">{{ post_button("/admin/recurring/%d/run" % r.id, "Create next now", csrf, "btn ghost small", "Create the next draft now and move the schedule on?") }}</div></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state">No recurring invoices yet. Use them for monthly retainers, rent, subscriptions.<br><a class="btn" href="/admin/recurring/new">Create the first schedule</a></div>
+  {% endif %}
+</div>
+{% endblock %}

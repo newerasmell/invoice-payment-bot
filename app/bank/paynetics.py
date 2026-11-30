@@ -248,19 +248,37 @@ class PayneticsProvider:
         while d <= today:
             days.append(d)
             d += timedelta(days=1)
+        from app.bank import health
+
         seen: dict[str, Transfer] = {}
+        failed: list[BankError] = []
+        self.health_changes: list[tuple[str, str]] = []
         for code, client in self.clients.items():
             ours = self.accounts_by_code.get(code, set())
-            for day in days:
-                for raw in await client.transfers_on(day):
-                    if not raw.get("transferId"):
-                        continue
-                    t = parse_transfer(raw, code, ours)
-                    if direction and t.direction != direction:
-                        continue
-                    if t.booked_at and t.booked_at < since:
-                        continue
+            found: list[Transfer] = []
+            try:
+                for day in days:
+                    for raw in await client.transfers_on(day):
+                        if not raw.get("transferId"):
+                            continue
+                        t = parse_transfer(raw, code, ours)
+                        if direction and t.direction != direction:
+                            continue
+                        if t.booked_at and t.booked_at < since:
+                            continue
+                        found.append(t)
+            except BankError as e:  # one company's keys failing must not hide the others
+                failed.append(e)
+                change = health.STATE.record_error(code, str(e))
+                log.warning("paynetics %s: %s", code, e)
+            else:
+                change = health.STATE.record_ok(code)
+                for t in found:
                     seen.setdefault(t.external_id, t)
+            if change:
+                self.health_changes.append((code, change))
+        if failed and len(failed) == len(self.clients):
+            raise failed[0]
         return list(seen.values())
 
     async def transfers_on_day(

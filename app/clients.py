@@ -12,7 +12,14 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import audit
-from app.db.models import Contract, Counterparty, Invoice, InvoiceRequest, InvoiceStatus
+from app.db.models import (
+    Contract,
+    Counterparty,
+    Invoice,
+    InvoiceRequest,
+    InvoiceStatus,
+    RecurringInvoice,
+)
 from app.payments import accounts
 
 # Fields copied from the merged-away profile when the kept one leaves them blank.
@@ -94,6 +101,9 @@ async def delete_client(session: AsyncSession, client: Counterparty, actor: str)
     await session.execute(
         InvoiceRequest.__table__.delete().where(InvoiceRequest.counterparty_id == client.id)
     )
+    await session.execute(
+        RecurringInvoice.__table__.delete().where(RecurringInvoice.counterparty_id == client.id)
+    )
     audit(
         session,
         actor,
@@ -137,6 +147,11 @@ async def merge_clients(
             .values(counterparty_id=target.id)
         )
     ).rowcount
+    await session.execute(
+        update(RecurringInvoice)
+        .where(RecurringInvoice.counterparty_id == source.id)
+        .values(counterparty_id=target.id)
+    )
     filled = []
     for name in _FILL:
         if getattr(target, name) in (None, "") and getattr(source, name) not in (None, ""):

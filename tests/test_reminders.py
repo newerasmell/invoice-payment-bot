@@ -67,7 +67,8 @@ async def test_overdue_invoice_reminded_once_a_day(db, settings) -> None:
     await _invoice(db, InvoiceStatus.SENT, today, number="0000000008")  # due today: not yet
     await _invoice(db, InvoiceStatus.PAID, today - timedelta(days=9), number="0000000009")
     await _invoice(db, InvoiceStatus.DRAFT, today - timedelta(days=9), number="0000000010")
-    now = datetime.now(UTC)
+    # Mid-morning of `today` (UTC): +5 hours must stay on the same day in every time zone.
+    now = datetime.combine(today, datetime.min.time(), UTC) + timedelta(hours=7)
     async with db.session() as s:
         [r] = await collect(s, settings, now)
         await s.commit()

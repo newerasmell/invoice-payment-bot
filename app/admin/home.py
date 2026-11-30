@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, or_, select
 
 from app.admin.routes import DB, _checklist, all_companies, render, router
+from app.bank import health
 from app.db.models import (
     AuditLog,
     BankTransfer,
@@ -173,7 +174,7 @@ async def home(request: Request, session: DB) -> Response:
                 "tone": "blue",
                 "title": "Payments to make",
                 "text": "Open payment instructions",
-                "url": "/admin/finance#payables",
+                "url": "/admin/payables",
             },
             {
                 "n": requests_new,
@@ -224,6 +225,7 @@ async def home(request: Request, session: DB) -> Response:
         todos=todos,
         activity=[(a, _ACTIVITY[a.action], _who(a.actor)) for a in activity],
         runtime=request.app.state.runtime,
+        bank_health=health.STATE,
     )
 
 
@@ -301,7 +303,7 @@ async def search(request: Request, session: DB) -> Response:
             "items": [
                 {
                     "label": f"{inv.number or f'Draft #{inv.id}'} · {client}",
-                    "url": f"/admin/invoices/{inv.id}/pdf",
+                    "url": f"/admin/invoices/{inv.id}",
                     "meta": " · ".join(
                         (code, money(inv.amount_gross, inv.currency), inv.status.value.lower())
                     ),

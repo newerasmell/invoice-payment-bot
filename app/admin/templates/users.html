@@ -9,7 +9,7 @@
 <div class="flash">Temporary password for <b>{{ new_password.email }}</b>: <code class="mono">{{ new_password.password }}</code><br><span class="small">Shown only now. Send it to them privately; they should change it and turn on two-step sign-in under My account.</span></div>
 {% endif %}
 <div class="panel">
-  <table class="list">
+  <table class="list stack-sm">
     <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>2FA</th><th>Last sign-in</th><th></th></tr></thead>
     <tbody>
     {% for x in users %}

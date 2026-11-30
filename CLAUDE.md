@@ -413,6 +413,28 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   payments, edit drawer, archive / merge / delete, and the statement of account
   (`app/statement.py`, `/admin/clients/<id>/statement?issuer&currency&from&to[&format=pdf]`).
 
+## 10b17. SaaS stage 3: operations (2026-11-30)
+- Backups (`app/backups.py`): SQLite online-backup copy, gzipped, in `BACKUP_DIR` (default
+  `backups/` next to the database, i.e. on the persistent disk), one a day (`backup_forever`),
+  `BACKUP_KEEP` kept; owners download / create them at `/admin/backups` (names only from the
+  listing, never a path from the request).
+- Bank alarm (`app/bank/health.py`): per-company health from `PayneticsProvider.list_transfers`
+  (one company's failing keys no longer hide the others); after 3 failures in a row approvers
+  get one Telegram alarm, and one "works again" message. Shown on Home → Connections.
+- Accountant package (`app/exports.py`, `/admin/export`): ZIP per month (and company) with the
+  issued PDFs and `invoices.csv`, `bank.csv`, `payments-to-make.csv` (UTF-8 BOM, formulas
+  neutralised).
+- Payments to make (`/admin/payables`): payment instructions by status, supplier document,
+  cancel. Approval still in Telegram.
+- Invoices in the browser (`admin/work_pages.py`): `/admin/invoices/new`, `/<id>` (detail with
+  PDF), `/<id>/edit` (drafts), `/<id>/request-approval` sends the draft to the issuer's approvers
+  in Telegram (approval is never done in the browser).
+- Recurring invoices (`RecurringInvoice`, `app/invoices/recurring.py`, `/admin/recurring`):
+  monthly / quarterly / half-yearly / yearly; on the date a DRAFT is created (`{month}`,
+  `{year}`, `{period}` filled in) and sent to approvers; missed dates create one draft, not many.
+- Admin tables: never make a `<td>` itself `display:flex` (wrap buttons in `.row-actions`);
+  filters use `.filterbar` + `.seg`; every `table.list` has `stack-sm` for phones.
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.

@@ -1,0 +1,77 @@
+{# Issuer, client, money and lines of an invoice draft (also used by recurring invoices).
+   Needs values, errors, companies, clients. #}
+{% macro err(name) %}{% if errors.get(name) %}<div class="error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+<div class="form-grid">
+  <div class="field {{ 'has-error' if errors.get('issuer_id') }}"><label for="f-issuer">From (our company) *</label>
+    <select id="f-issuer" name="issuer_id" required>
+      <option value="">Choose…</option>
+      {% for c in companies %}<option value="{{ c.id }}" data-currency="{{ c.default_currency }}" data-vat="{{ c.default_vat_rate }}" {{ 'selected' if values.get('issuer_id') | string == c.id | string }}>{{ c.code }} · {{ c.legal_name or c.name }}</option>{% endfor %}
+    </select>{{ err("issuer_id") }}</div>
+  <div class="field {{ 'has-error' if errors.get('client_id') }}"><label for="f-client">Client *</label>
+    <select id="f-client" name="client_id" required>
+      <option value="">Choose…</option>
+      {% for c in clients %}<option value="{{ c.id }}" {{ 'selected' if values.get('client_id') | string == c.id | string }}>{{ c.name }}{% if c.eik %} · {{ c.eik }}{% endif %}</option>{% endfor %}
+    </select>{% if errors.get('client_id') %}{{ err("client_id") }}{% else %}<div class="hint">Not in the list? <a href="/admin/clients/new" target="_blank">Create the client</a>, then reload.</div>{% endif %}</div>
+  <div class="field {{ 'has-error' if errors.get('currency') }}"><label for="f-currency">Currency *</label>
+    <input id="f-currency" type="text" name="currency" maxlength="3" value="{{ values.get('currency') or '' }}" style="text-transform:uppercase" required>{{ err("currency") }}</div>
+  <div class="field {{ 'has-error' if errors.get('vat_rate') }}"><label for="f-vat">VAT %</label>
+    <input id="f-vat" type="text" name="vat_rate" inputmode="decimal" value="{{ values.get('vat_rate') if values.get('vat_rate') is not none else '' }}" placeholder="company default">{{ err("vat_rate") }}</div>
+  <div class="field {{ 'has-error' if errors.get('due_in_days') }}"><label for="f-due">Payment terms (days)</label>
+    <input id="f-due" type="number" min="0" name="due_in_days" value="{{ values.get('due_in_days') if values.get('due_in_days') is not none else '' }}" placeholder="company default">{{ err("due_in_days") }}</div>
+  <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="include_vat" {{ 'checked' if values.get('include_vat') }}> Prices include VAT</label></div>
+</div>
+
+<h2 style="margin:22px 0 10px">Lines</h2>
+{% if errors.get('lines') %}<div class="alert">{{ errors['lines'] }}</div>{% endif %}
+<div class="table-scroll">
+<table class="list lines-table">
+  <thead><tr><th style="width:52%">Description</th><th class="r" style="width:12%">Qty</th><th style="width:10%">Unit</th><th class="r" style="width:18%">Unit price</th><th class="r">Amount</th><th></th></tr></thead>
+  <tbody id="lines">
+  {% for r in (values.get('rows') or [{}]) %}
+    <tr class="line">
+      <td><input type="text" name="line_description" value="{{ r.description or '' }}" placeholder="What is invoiced"></td>
+      <td><input type="text" name="line_quantity" value="{{ r.quantity or '1' }}" inputmode="decimal" style="text-align:right"></td>
+      <td><input type="text" name="line_unit" value="{{ r.unit or '' }}" placeholder="h, pcs"></td>
+      <td><input type="text" name="line_price" value="{{ r.unit_price or '' }}" inputmode="decimal" style="text-align:right" placeholder="0.00"></td>
+      <td class="r num line-amount">–</td>
+      <td><button class="btn ghost small" type="button" data-remove-line aria-label="Remove line"><svg class="i"><use href="#i-x"/></svg></button></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr><td colspan="4"><button class="btn secondary small" type="button" id="add-line"><svg class="i"><use href="#i-plus"/></svg>Add line</button></td>
+    <td class="r num"><b id="lines-total">–</b></td><td></td></tr></tfoot>
+</table>
+</div>
+<div class="hint" id="total-hint">Total before VAT (or with VAT when prices include it). The PDF shows the exact VAT.</div>
+<div class="field" style="margin-top:16px"><label for="f-notes">Notes on the invoice</label>
+  <textarea id="f-notes" name="notes">{{ values.get('notes') or '' }}</textarea></div>
+<script>
+(function () {
+  const body = document.getElementById("lines");
+  const num = v => { const n = parseFloat(String(v || "").replace(/\s/g, "").replace(",", ".")); return isNaN(n) ? 0 : n; };
+  const fmt = n => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function recalc() {
+    let total = 0;
+    body.querySelectorAll("tr.line").forEach(tr => {
+      const q = num(tr.querySelector("[name=line_quantity]").value), p = num(tr.querySelector("[name=line_price]").value);
+      const a = Math.round(q * p * 100) / 100; total += a;
+      tr.querySelector(".line-amount").textContent = p ? fmt(a) : "–";
+    });
+    document.getElementById("lines-total").textContent = fmt(total);
+  }
+  body.addEventListener("input", recalc);
+  body.addEventListener("click", e => {
+    const b = e.target.closest("[data-remove-line]"); if (!b) return;
+    if (body.querySelectorAll("tr.line").length > 1) b.closest("tr").remove(); else b.closest("tr").querySelectorAll("input").forEach(i => i.value = i.name === "line_quantity" ? "1" : "");
+    recalc();
+  });
+  document.getElementById("add-line").addEventListener("click", () => {
+    const tr = body.querySelector("tr.line").cloneNode(true);
+    tr.querySelectorAll("input").forEach(i => i.value = i.name === "line_quantity" ? "1" : "");
+    body.appendChild(tr); tr.querySelector("input").focus(); recalc();
+  });
+  const issuer = document.getElementById("f-issuer"), cur = document.getElementById("f-currency");
+  issuer.addEventListener("change", () => { const o = issuer.selectedOptions[0]; if (o && o.dataset.currency && !cur.value) cur.value = o.dataset.currency; });
+  recalc();
+})();
+</script>

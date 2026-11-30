@@ -85,7 +85,9 @@
       <div class="panel-head"><h2>Connections</h2></div>
       <table class="kv small">
         <tr><th>Telegram bot</th><td>{% if runtime.bot_username %}<span class="badge ok">@{{ runtime.bot_username }}</span>{% elif runtime.bot_error %}<span class="badge err">error</span>{% else %}<span class="badge grey">not set</span>{% endif %}</td></tr>
-        <tr><th>Bank</th><td>{% set bank = request.app.state.settings.bank_provider.value %}<span class="badge {{ 'ok' if bank == 'paynetics' else 'grey' }}">{{ bank }}</span></td></tr>
+        <tr><th>Bank</th><td>{% set bank = request.app.state.settings.bank_provider.value %}<span class="badge {{ 'ok' if bank == 'paynetics' else 'grey' }}">{{ bank }}</span>
+          {% for code, h in bank_health.companies.items() %}<div class="small" style="margin-top:4px"><span class="badge {{ 'ok' if h.ok else ('err' if h.alarmed else 'warn') }}">{{ 'all' if code == '*' else code }}</span>
+            {% if h.ok %}<span class="muted">{{ h.last_ok.strftime("%H:%M") if h.last_ok }}</span>{% else %}<span class="muted" title="{{ h.error }}">failing ×{{ h.failures }}</span>{% endif %}</div>{% endfor %}</td></tr>
         <tr><th>Mode</th><td>{% if request.app.state.settings.dry_run %}<span class="badge warn">dry run</span>{% else %}<span class="badge ok">live</span>{% endif %}</td></tr>
       </table>
     </div>

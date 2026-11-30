@@ -71,6 +71,12 @@ templates.env.globals["PAYOUT_MODES"] = PAYOUT_MODES
 templates.env.filters["env_code"] = lambda code: (code or "").upper().replace("-", "_")
 
 
+def _today():  # noqa: ANN202
+    from datetime import date
+
+    return date.today()
+
+
 def _asset_version() -> str:
     import hashlib
 
@@ -177,20 +183,20 @@ async def _checklist(request: Request, session: DB, companies: list) -> list[dic
     team = await session.scalar(select(func.count(AllowedUser.id)))
     steps = [
         ("Your account", user is not None, "/admin/account"),
-        ("Two-step sign-in", bool(user and user.totp_enabled), "/admin/account#2fa"),
+        ("Two-step sign-in (2FA)", bool(user and user.totp_enabled), "/admin/account#2fa"),
         (
-            "A company profile, complete for invoices",
+            "Company profile complete",
             any(not comp.missing_issuer(c, c.default_currency) for c in companies),
             "/admin/companies/new" if not companies else f"/admin/companies/{companies[0].id}",
         ),
         (
-            "Bank connected (read-only)",
+            "Bank connected",
             any(store.env_code(c.code) in creds for c in companies)
             or settings.bank_provider.value == "mock",
             "/admin/settings#paynetics",
         ),
         ("Telegram bot", runtime.bot_username is not None, "/admin/settings#telegram"),
-        ("Team invited to the bot", (team or 0) > 0, "/admin/team#invite"),
+        ("Team invited", (team or 0) > 0, "/admin/team#invite"),
     ]
     out = [{"label": a, "done": b, "url": c} for a, b, c in steps]
     return None if all(x["done"] for x in out) else out
@@ -1631,6 +1637,7 @@ async def invoices_index(request: Request, session: DB) -> Response:
         status=status,
         q=q,
         counts={k.value: v for k, v in counts.items()},
+        today=_today(),
         link=lambda inv: inv_svc.public_url(settings, inv),
     )
 

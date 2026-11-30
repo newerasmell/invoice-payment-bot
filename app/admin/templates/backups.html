@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import post_button %}
+{% block title %}Backups{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Backups</h1><p class="sub">A full copy of the database is made every day and the last {{ keep }} are kept on the server's disk. Download one now and then and keep it somewhere else too.</p></div>
+  {% if supported %}{{ post_button("/admin/backups", "Back up now", csrf, "btn") }}{% endif %}
+</div>
+{% if not supported %}<div class="alert">Backups work only with a SQLite database file.</div>{% endif %}
+{% if not enabled %}<div class="note">Daily backups are turned off (BACKUPS_ENABLED=false). You can still back up by hand.</div>{% endif %}
+<div class="panel flush">
+  {% if items %}
+  <table class="list stack-sm">
+    <thead><tr><th>Backup</th><th>Made</th><th class="r">Size</th><th class="r"></th></tr></thead>
+    <tbody>
+    {% for b in items %}
+    <tr><td class="mono">{{ b.name }}</td><td class="small" data-label="Made">{{ b.created.strftime("%d.%m.%Y %H:%M") }} UTC</td>
+      <td class="r num" data-label="Size">{{ "%.1f" | format(b.size / 1048576) }} MB</td>
+      <td class="r"><a class="btn secondary small" href="/admin/backups/{{ b.name }}">Download</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state">No backups yet. The first one is made a minute after the server starts.</div>{% endif %}
+</div>
+<p class="small muted">Folder: <span class="mono">{{ folder }}</span>. To restore: stop the service, unzip the file (gunzip) and put it in place of the database file, then start the service.</p>
+{% endblock %}

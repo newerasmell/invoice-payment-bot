@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set section = "invoices" %}
+{% block title %}{{ "Edit draft" if invoice else "New invoice" }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/invoices">Invoices</a> /{% if invoice %} <a href="/admin/invoices/{{ invoice.id }}">Draft #{{ invoice.id }}</a> /{% endif %}</div>
+<div class="page-head"><div>
+  <h1>{{ "Edit draft #%d" % invoice.id if invoice else "New invoice" }}</h1>
+  <p class="sub">This creates a <b>draft</b>. Approval stays in Telegram: send the draft to the approvers from the next page. The number is given on approval.</p>
+</div></div>
+{% if errors %}<div class="alert">Please fix the highlighted fields.</div>{% endif %}
+<form method="post" class="panel" action="{{ '/admin/invoices/%d/edit' % invoice.id if invoice else '/admin/invoices/new' }}">
+  {{ csrf_input(csrf) }}
+  {% include "_invoice_fields.html" %}
+  <div class="actions" style="margin-top:18px">
+    <button class="btn" type="submit">{{ "Save draft" if invoice else "Create draft" }}</button>
+    <a class="btn secondary" href="{{ '/admin/invoices/%d' % invoice.id if invoice else '/admin/invoices' }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

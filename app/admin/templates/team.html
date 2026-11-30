@@ -8,7 +8,7 @@
 {% if errors %}<div class="alert">{% for e in errors.values() %}{{ e }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endif %}
 <div class="panel">
   {% if users %}
-  <table class="list">
+  <table class="list stack-sm">
     <thead><tr><th>Name</th><th>Telegram id</th><th>Role</th><th>Companies</th><th style="width:150px"></th></tr></thead>
     <tbody>
     {% for u in users %}
@@ -40,7 +40,7 @@
     <div class="full"><button class="btn small" type="submit">Create invite link</button></div>
   </form>
   {% if invites %}
-  <table class="list" style="margin-top:14px">
+  <table class="list stack-sm" style="margin-top:14px">
     <thead><tr><th>For</th><th>Role</th><th>Link</th><th>Expires</th><th></th></tr></thead>
     <tbody>
     {% for inv, url in invites %}

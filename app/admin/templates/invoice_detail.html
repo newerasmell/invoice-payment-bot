@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, post_button %}
+{% set section = "invoices" %}
+{% set draft = inv.status.value == "DRAFT" %}
+{% block title %}{{ inv.number or "Draft #%d" % inv.id }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/invoices">Invoices</a> /</div>
+<div class="page-head">
+  <div>
+    <h1>{% if inv.kind == "credit_note" %}Credit note {% endif %}{{ inv.number or "Draft #%d" % inv.id }}
+      <span class="badge {{ 'ok' if inv.status.value == 'PAID' else ('grey' if inv.status.value in ('CANCELLED', 'DRAFT') else 'blue') }}" style="vertical-align:middle">{{ inv.status.value | lower }}</span></h1>
+    <p class="sub"><span class="code">{{ b.issuer.code }}</span>{{ b.issuer.legal_name or b.issuer.name }} → <a href="/admin/clients/{{ b.client.id }}">{{ b.client.name }}</a></p>
+  </div>
+  <div class="actions">
+    <a class="btn secondary" href="/admin/invoices/{{ inv.id }}/pdf" target="_blank">Open PDF</a>
+    {% if draft %}
+      <a class="btn secondary" href="/admin/invoices/{{ inv.id }}/edit">Edit</a>
+      {{ post_button("/admin/invoices/%d/request-approval" % inv.id, "Send to Telegram for approval", csrf, "btn") }}
+    {% elif link %}
+      <button type="button" class="btn secondary copy-link" data-url="{{ link }}">Copy client link</button>
+    {% endif %}
+  </div>
+</div>
+{% if draft %}
+<div class="note">This is a draft. {% if needs_two %}It is above the amount limit, so <b>two different approvers</b> must approve it. {% endif %}{% if not bot_ready %}The Telegram bot is not connected yet (<a href="/admin/settings#telegram">Settings</a>).{% else %}Approvers get it in Telegram with Approve / Edit / Reject.{% endif %}</div>
+{% endif %}
+<div class="split">
+  <div class="panel flush" style="background:var(--sunken)">
+    <iframe src="/admin/invoices/{{ inv.id }}/pdf#toolbar=0&navpanes=0&view=FitH" title="Invoice PDF" style="display:block;width:100%;height:min(1000px,80vh);border:0"></iframe>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>Amounts</h2>
+      <table class="kv">
+        <tr><th>Net</th><td class="num">{{ inv.amount_net | money }} {{ inv.currency }}</td></tr>
+        <tr><th>VAT {{ inv.vat_rate | money }}%</th><td class="num">{{ inv.amount_vat | money }}</td></tr>
+        <tr><th>Total</th><td class="num"><b>{{ inv.amount_gross | money }} {{ inv.currency }}</b></td></tr>
+        {% if not draft and inv.kind == "invoice" %}
+        <tr><th>Paid</th><td class="num">{{ inv.paid | money }}</td></tr>
+        <tr><th>Still due</th><td class="num {{ 'neg' if inv.remaining > 0 }}">{{ inv.remaining | money }}</td></tr>
+        {% endif %}
+        <tr><th>Issued</th><td>{{ inv.issue_date.strftime("%d.%m.%Y") if inv.issue_date else "on approval" }}</td></tr>
+        <tr><th>Due</th><td>{{ inv.due_date.strftime("%d.%m.%Y") if inv.due_date else "–" }}</td></tr>
+      </table>
+    </div>
+    {% if payments %}
+    <div class="panel">
+      <h2>Payments</h2>
+      <ul class="feed">{% for bt in payments %}<li><span class="when">{{ (bt.booked_at or bt.created_at).strftime("%d.%m.%Y") }}</span><span class="what"><a href="/admin/finance/transfer/{{ bt.id }}">{{ bt.payer_name or "Payment" }}</a></span><span class="num">{{ bt.amount | money }}</span></li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <div class="panel">
+      <h2>More</h2>
+      <div class="stack">
+        <a href="/admin/clients/{{ b.client.id }}?tab=statement">Statement of account for {{ b.client.name }}</a>
+        <a href="/admin/recurring/new?client={{ b.client.id }}">Make a recurring invoice for this client</a>
+        <a class="small" style="color:var(--danger)" href="/admin/invoices/{{ inv.id }}/delete">Delete…</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll(".copy-link").forEach(b => b.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(b.dataset.url); b.textContent = "Copied"; }
+  catch { window.prompt("Copy the client link:", b.dataset.url); }
+}));
+</script>
+{% endblock %}

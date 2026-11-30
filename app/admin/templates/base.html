@@ -52,6 +52,9 @@
     <a href="/admin/invoices" class="{{ 'active' if section == 'invoices' }}"><svg class="i"><use href="#i-invoice"/></svg>Invoices</a>
     <a href="/admin/clients" class="{{ 'active' if section == 'clients' }}"><svg class="i"><use href="#i-users"/></svg>Clients</a>
     <a href="/admin/finance" class="{{ 'active' if section == 'finance' }}"><svg class="i"><use href="#i-chart"/></svg>Finance</a>
+    <a href="/admin/payables" class="{{ 'active' if section == 'payables' }}"><svg class="i"><use href="#i-arrow"/></svg>Payments to make</a>
+    <a href="/admin/recurring" class="{{ 'active' if section == 'recurring' }}"><svg class="i"><use href="#i-clock"/></svg>Recurring</a>
+    <a href="/admin/export" class="{{ 'active' if section == 'export' }}"><svg class="i"><use href="#i-inbox"/></svg>Accountant export</a>
     <div class="nav-group">Setup</div>
     <a href="/admin/companies" class="{{ 'active' if section == 'companies' }}"><svg class="i"><use href="#i-building"/></svg>Companies</a>
     <a href="/admin/rules" class="{{ 'active' if section == 'rules' }}"><svg class="i"><use href="#i-bolt"/></svg>Rules</a>
@@ -62,6 +65,7 @@
     <div class="nav-group">Admin</div>
     <a href="/admin/settings" class="{{ 'active' if section == 'settings' }}"><svg class="i"><use href="#i-gear"/></svg>Settings</a>
     <a href="/admin/users" class="{{ 'active' if section == 'users' }}"><svg class="i"><use href="#i-shield"/></svg>Users</a>
+    <a href="/admin/backups" class="{{ 'active' if section == 'backups' }}"><svg class="i"><use href="#i-bank"/></svg>Backups</a>
     {% endif %}
     <div class="nav-foot">
       <a href="/admin/account" class="me {{ 'active' if section == 'account' }}"><span class="avatar">{{ ((me.name if me else "A") or "A")[:1] | upper }}</span>{{ me.name if me else "My account" }}</a>

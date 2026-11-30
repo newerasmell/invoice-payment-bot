@@ -9,7 +9,7 @@
   <thead><tr><th>No</th><th>From</th><th>Issued</th><th>Due</th><th class="r">Total</th><th class="r">Still due</th><th>Status</th></tr></thead>
   <tbody>
   {% for inv, code in rows %}
-  <tr data-href="/admin/invoices/{{ inv.id }}/pdf">
+  <tr data-href="/admin/invoices/{{ inv.id }}">
     <td class="mono">{{ inv.number or "draft #%d" % inv.id }}{% if inv.kind == "credit_note" %} <span class="badge grey">credit note</span>{% endif %}</td>
     <td data-label="From"><span class="code">{{ code }}</span></td>
     <td class="small" data-label="Issued">{{ inv.issue_date.strftime("%d.%m.%Y") if inv.issue_date else "" }}</td>
@@ -50,7 +50,9 @@
   </div>
   <div class="actions">
     {% if statement_pairs %}<a class="btn secondary" href="?tab=statement"><svg class="i"><use href="#i-list"/></svg>Statement</a>{% endif %}
-    <button class="btn" type="button" data-open="edit-drawer">Edit details</button>
+    <a class="btn secondary" href="/admin/recurring/new?client={{ client.id }}"><svg class="i"><use href="#i-clock"/></svg>Recurring</a>
+    <button class="btn secondary" type="button" data-open="edit-drawer">Edit details</button>
+    <a class="btn" href="/admin/invoices/new?client={{ client.id }}"><svg class="i"><use href="#i-plus"/></svg>New invoice</a>
   </div>
 </div>
 {% if errors %}<div class="alert">Please fix the highlighted fields.</div>{% endif %}

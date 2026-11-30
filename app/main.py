@@ -15,6 +15,7 @@ from app.admin import home as _home  # noqa: F401 - registers Home and search
 from app.admin import people as _people  # noqa: F401 - registers sign-in and user routes
 from app.admin import routes as admin
 from app.admin import settings_page as _settings_page  # noqa: F401 - registers Settings
+from app.admin import work_pages as _work_pages  # noqa: F401 - invoices, recurring, export...
 from app.admin.auth import CsrfFailed, LoginRequired, OwnerRequired
 from app.companies import load_companies_file, seed_approvers, seed_companies
 from app.config import Settings, get_settings

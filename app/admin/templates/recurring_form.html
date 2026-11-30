@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, post_button %}
+{% block title %}{{ "Recurring invoice" if item else "New recurring invoice" }}{% endblock %}
+{% macro err(name) %}{% if errors.get(name) %}<div class="error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% block content %}
+<div class="crumbs"><a href="/admin/recurring">Recurring invoices</a> /</div>
+<div class="page-head"><div>
+  <h1>{{ "Recurring invoice #%d" % item.id if item else "New recurring invoice" }}</h1>
+  <p class="sub">In descriptions and notes, <code>{month}</code> becomes e.g. “November 2026”, <code>{year}</code> the year and <code>{period}</code> the month, quarter (Q4 2026), half-year or year of the schedule.</p>
+</div></div>
+{% if errors %}<div class="alert">Please fix the highlighted fields.</div>{% endif %}
+{% if item and item.last_error %}<div class="note">Last run failed: {{ item.last_error }}</div>{% endif %}
+<form method="post" class="panel" action="{{ '/admin/recurring/%d' % item.id if item else '/admin/recurring/new' }}">
+  {{ csrf_input(csrf) }}
+  <h2>Schedule</h2>
+  <div class="form-grid" style="margin-bottom:22px">
+    <div class="field {{ 'has-error' if errors.get('every_months') }}"><label for="f-every">Repeat</label>
+      <select id="f-every" name="every_months">{% for k, v in schedules.items() %}<option value="{{ k }}" {{ 'selected' if values.get('every_months') | string == k | string }}>{{ v }}</option>{% endfor %}</select>{{ err("every_months") }}</div>
+    <div class="field {{ 'has-error' if errors.get('day_of_month') }}"><label for="f-day">On day of the month</label>
+      <input id="f-day" type="number" min="1" max="28" name="day_of_month" value="{{ values.get('day_of_month') or 1 }}">{{ err("day_of_month") }}</div>
+    <div class="field {{ 'has-error' if errors.get('next_date') }}"><label for="f-next">Next draft on</label>
+      <input id="f-next" type="date" name="next_date" value="{{ values.get('next_date').isoformat() if values.get('next_date') else '' }}">{% if errors.get('next_date') %}{{ err("next_date") }}{% else %}<div class="hint">Empty: the next matching day.</div>{% endif %}</div>
+    <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="enabled" {{ 'checked' if values.get('enabled') }}> Active</label></div>
+  </div>
+  <h2>Invoice</h2>
+  {% include "_invoice_fields.html" %}
+  <div class="actions" style="margin-top:18px">
+    <button class="btn" type="submit">Save schedule</button>
+    <a class="btn secondary" href="/admin/recurring">Cancel</a>
+  </div>
+</form>
+{% if item %}
+<div class="panel danger-zone"><div class="row"><span class="spacer">Delete this schedule. Drafts already created stay.</span>
+  {{ post_button("/admin/recurring/%d/delete" % item.id, "Delete schedule", csrf, "btn danger small", "Delete this recurring invoice?") }}</div></div>
+{% endif %}
+{% endblock %}

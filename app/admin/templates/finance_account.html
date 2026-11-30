@@ -20,7 +20,7 @@
 <div class="panel">
   <h2>Invoices, oldest first</h2>
   {% if acc.invoices %}
-  <table class="list">
+  <table class="list stack-sm">
     <thead><tr><th>No</th><th>Issued</th><th>Due</th><th class="r">Total</th><th class="r">Paid</th><th class="r">Still due</th><th>Status</th></tr></thead>
     <tbody>
     {% for inv in acc.invoices %}
@@ -42,7 +42,7 @@
 <div class="panel">
   <div class="panel-head"><h2>Payments in this account</h2><a class="small" href="/admin/finance?company={{ company.id }}&preset=this_year">find more in Finance →</a></div>
   {% if acc.payments %}
-  <table class="list">
+  <table class="list stack-sm">
     <thead><tr><th>Date</th><th>From</th><th>Reason</th><th class="r">Amount</th><th>Quoted / tied to</th><th></th></tr></thead>
     <tbody>
     {% for t in acc.payments %}

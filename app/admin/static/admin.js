@@ -69,7 +69,9 @@
     ["Note presets", "/admin/notes"], ["Team", "/admin/team"], ["Audit log", "/admin/audit"],
     ["Settings", "/admin/settings"], ["Users", "/admin/users"], ["My account", "/admin/account"],
     ["New client", "/admin/clients/new"], ["New company", "/admin/companies/new"],
-    ["Import old invoices", "/admin/invoices/import"], ["Invite to Telegram bot", "/admin/team#invite"],
+    ["Import old invoices", "/admin/invoices/import"], ["New invoice", "/admin/invoices/new"],
+    ["Recurring invoices", "/admin/recurring"], ["Payments to make", "/admin/payables"],
+    ["Accountant export", "/admin/export"], ["Backups", "/admin/backups"], ["Invite to Telegram bot", "/admin/team#invite"],
   ];
   let items = [], sel = 0, timer = null, seq = 0;
 

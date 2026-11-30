@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import post_button %}
+{% block title %}Payments to make{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Payments to make</h1><p class="sub">Payment instructions from supplier invoices and rules. You make the transfer yourself in the bank; the app sees it and closes the instruction.</p></div>
+</div>
+{% if totals %}
+<div class="kpis">{% for cur, v in totals.items() %}
+  <div class="kpi"><div class="kpi-label">Open, to pay</div><div class="kpi-value"><span class="num">{{ v | money }}</span> <span class="cur">{{ cur }}</span></div></div>
+{% endfor %}</div>
+{% endif %}
+<div class="filterbar"><nav class="seg" aria-label="Filter">
+  {% for key, label in (("open", "Open"), ("done", "Paid"), ("cancelled", "Cancelled"), ("all", "All")) %}
+  <a href="?show={{ key }}" class="{{ 'active' if show == key }}">{{ label }}{% if key == 'open' and open_count %} <span class="count">{{ open_count }}</span>{% endif %}</a>
+  {% endfor %}
+</nav></div>
+<div class="panel flush">
+  {% if rows %}
+  <table class="list stack-sm">
+    <thead><tr><th>Due</th><th>From</th><th>To</th><th>Reference</th><th class="r">Amount</th><th>Status</th><th class="r"></th></tr></thead>
+    <tbody>
+    {% for pi, code in rows %}
+    <tr>
+      <td class="small {{ 'num neg' if pi.due_date and pi.due_date < today and pi.status in OPEN }}" data-label="Due">{{ pi.due_date.strftime("%d.%m.%Y") if pi.due_date else "–" }}</td>
+      <td data-label="From"><span class="code">{{ code }}</span></td>
+      <td data-label="To"><b>{{ pi.to_name }}</b><div class="mono small muted">{{ pi.to_iban }}</div></td>
+      <td class="small ref" data-label="Reference">{{ pi.reference }}{% if pi.supplier_invoice_number %}<div class="muted">invoice {{ pi.supplier_invoice_number }}</div>{% endif %}</td>
+      <td class="r num" data-label="Amount">{{ pi.amount | money }} <span class="cur">{{ pi.currency }}</span></td>
+      <td data-label="Status"><span class="badge {{ 'ok' if pi.status.value == 'EXECUTED' else ('grey' if pi.status.value == 'CANCELLED' else ('blue' if pi.status.value == 'AWAITING_BANK' else 'warn')) }}">{{ {'PROPOSED': 'to approve', 'APPROVED': 'approved', 'AWAITING_BANK': 'pay in bank', 'EXECUTED': 'paid', 'CANCELLED': 'cancelled'}[pi.status.value] }}</span></td>
+      <td class="r"><div class="row-actions">
+        {% if pi.document_path %}<a class="btn ghost small" href="/admin/payables/{{ pi.id }}/document" target="_blank">Invoice</a>{% endif %}
+        {% if pi.matched_transfer_id %}<a class="btn ghost small" href="/admin/finance/transfer/{{ pi.matched_transfer_id }}">Transfer</a>{% endif %}
+        {% if pi.status in OPEN %}{{ post_button("/admin/payables/%d/cancel" % pi.id, "Cancel", csrf, "btn ghost small", "Cancel this payment instruction?") }}{% endif %}
+      </div></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty-state">Nothing here. Send a supplier invoice to the bot, or let it arrive by email.</div>{% endif %}
+</div>
+{% endblock %}
