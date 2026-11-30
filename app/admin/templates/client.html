@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, post_button %}
+{% set section = "clients" %}
+{% set is_new = false %}
+{% block title %}{{ client.name }}{% endblock %}
+{% macro status_badge(inv) %}<span class="badge {{ 'ok' if inv.status.value == 'PAID' else ('grey' if inv.status.value in ('CANCELLED', 'DRAFT') else 'blue') }}">{{ inv.status.value | lower }}</span>{% endmacro %}
+{% macro invoice_rows(rows) %}
+<table class="list stack-sm">
+  <thead><tr><th>No</th><th>From</th><th>Issued</th><th>Due</th><th class="r">Total</th><th class="r">Still due</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for inv, code in rows %}
+  <tr data-href="/admin/invoices/{{ inv.id }}/pdf">
+    <td class="mono">{{ inv.number or "draft #%d" % inv.id }}{% if inv.kind == "credit_note" %} <span class="badge grey">credit note</span>{% endif %}</td>
+    <td data-label="From"><span class="code">{{ code }}</span></td>
+    <td class="small" data-label="Issued">{{ inv.issue_date.strftime("%d.%m.%Y") if inv.issue_date else "" }}</td>
+    <td class="small {{ 'num neg' if inv.due_date and inv.due_date < today and inv.remaining > 0 }}" data-label="Due">{{ inv.due_date.strftime("%d.%m.%Y") if inv.due_date else "" }}</td>
+    <td class="r num" data-label="Total">{{ inv.amount_gross | money }} <span class="cur">{{ inv.currency }}</span></td>
+    <td class="r num" data-label="Still due">{% if inv.remaining > 0 %}{{ inv.remaining | money }}{% elif inv.remaining < 0 %}<span class="badge warn">overpaid {{ (-inv.remaining) | money }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+    <td data-label="Status">{{ status_badge(inv) }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+{% macro payment_rows(rows) %}
+<table class="list stack-sm">
+  <thead><tr><th>Date</th><th>Into</th><th>Payer</th><th>Reference</th><th>Counted on</th><th class="r">Amount</th></tr></thead>
+  <tbody>
+  {% for bt, number, code in rows %}
+  <tr data-href="/admin/finance/transfer/{{ bt.id }}">
+    <td class="small">{{ (bt.booked_at or bt.created_at).strftime("%d.%m.%Y") }}</td>
+    <td data-label="Into">{% if code %}<span class="code">{{ code }}</span>{% endif %}</td>
+    <td data-label="Payer">{{ bt.payer_name or "" }}</td>
+    <td class="small muted ref" data-label="Reference">{{ bt.reference or "" }}</td>
+    <td class="mono" data-label="Counted on">{{ number or "" }}</td>
+    <td class="r num" data-label="Amount">{{ bt.amount | money }} <span class="cur">{{ bt.currency }}</span></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+{% block content %}
+<div class="crumbs"><a href="/admin/clients">Clients</a> /</div>
+<div class="page-head">
+  <div>
+    <h1>{{ client.name }}
+      {% if client.archived %}<span class="badge grey" style="vertical-align:middle">archived</span>{% endif %}
+      {% if client.company_id %}<span class="badge blue" style="vertical-align:middle">our company</span>{% endif %}</h1>
+    <p class="sub">{% if client.eik %}EIK {{ client.eik }}{% endif %}{% if client.vat_id %} · VAT {{ client.vat_id }}{% endif %}{% if client.city %} · {{ client.city }}{% endif %}{% if client.country %}, {{ client.country }}{% endif %}{% if not client.eik and not client.vat_id and not client.city %}No company details yet{% endif %}</p>
+  </div>
+  <div class="actions">
+    {% if statement_pairs %}<a class="btn secondary" href="?tab=statement"><svg class="i"><use href="#i-list"/></svg>Statement</a>{% endif %}
+    <button class="btn" type="button" data-open="edit-drawer">Edit details</button>
+  </div>
+</div>
+{% if errors %}<div class="alert">Please fix the highlighted fields.</div>{% endif %}
+{% if delete_error %}<div class="alert">{{ delete_error }}</div>{% endif %}
+{% if merge_error %}<div class="alert">{{ merge_error }}</div>{% endif %}
+
+<nav class="tabs">
+  <a href="?tab=overview" class="{{ 'active' if tab == 'overview' }}">Overview</a>
+  <a href="?tab=invoices" class="{{ 'active' if tab == 'invoices' }}">Invoices <span class="muted">{{ invoices | length }}</span></a>
+  <a href="?tab=payments" class="{{ 'active' if tab == 'payments' }}">Payments <span class="muted">{{ payments | length }}</span></a>
+  <a href="?tab=statement" class="{{ 'active' if tab == 'statement' }}">Statement</a>
+</nav>
+
+{% if tab == "invoices" %}
+<div class="panel flush">{% if invoices %}{{ invoice_rows(invoices) }}{% else %}<div class="empty-state">No invoices for this client yet.</div>{% endif %}</div>
+
+{% elif tab == "payments" %}
+<div class="panel flush">{% if payments %}{{ payment_rows(payments) }}{% else %}<div class="empty-state">No payments tied to this client's invoices yet.</div>{% endif %}</div>
+
+{% elif tab == "statement" %}
+<div class="panel" style="max-width:720px">
+  <h2>Statement of account</h2>
+  <p class="muted small" style="margin-top:-6px">Opening balance, every invoice, credit note and payment in the period, and the closing balance, with signature lines for both sides. Send it to the client to confirm the balance.</p>
+  {% if statement_pairs %}
+  <form method="get" action="/admin/clients/{{ client.id }}/statement" target="_blank" class="form-grid">
+    <div class="field full"><label for="st-acc">Account</label>
+      <select id="st-acc" name="acc" onchange="var p=this.value.split(':');this.form.issuer.value=p[0];this.form.currency.value=p[1]">
+        {% for co, cur in statement_pairs %}<option value="{{ co.id }}:{{ cur }}">{{ co.code }} · {{ co.legal_name or co.name }} · {{ cur }}</option>{% endfor %}
+      </select>
+      <input type="hidden" name="issuer" value="{{ statement_pairs[0][0].id }}"><input type="hidden" name="currency" value="{{ statement_pairs[0][1] }}">
+    </div>
+    <div class="field"><label for="st-from">From</label><input id="st-from" type="date" name="from" value="{{ year_start.isoformat() }}"></div>
+    <div class="field"><label for="st-to">To</label><input id="st-to" type="date" name="to" value="{{ today.isoformat() }}"></div>
+    <div class="actions full">
+      <button class="btn" type="submit" name="format" value="pdf">Download PDF</button>
+      <button class="btn secondary" type="submit" name="format" value="html">Preview</button>
+    </div>
+  </form>
+  {% else %}<div class="empty-state">There is nothing to state yet: no issued invoices.</div>{% endif %}
+</div>
+
+{% else %}
+<div class="split">
+  <div>
+    {% for acc, co in accounts %}
+    <div class="panel">
+      <div class="panel-head">
+        <h2><span class="code">{{ co.code }}</span>{{ co.legal_name or co.name }} · {{ acc.key.currency }}</h2>
+        <a class="small" href="/admin/finance/account?issuer={{ co.id }}&client={{ client.id }}&currency={{ acc.key.currency }}">Account details →</a>
+      </div>
+      <div class="kpis" style="margin-bottom:0">
+        <div class="kpi"><div class="kpi-label">Invoiced</div><div class="kpi-value"><span class="num">{{ acc.invoiced | money }}</span></div><div class="kpi-foot">{{ acc.invoices | length }} invoice{{ '' if acc.invoices | length == 1 else 's' }}</div></div>
+        <div class="kpi"><div class="kpi-label">Received</div><div class="kpi-value pos"><span class="num">{{ acc.received | money }}</span></div><div class="kpi-foot">{{ acc.payments | length }} payment{{ '' if acc.payments | length == 1 else 's' }}</div></div>
+        <div class="kpi {{ 'kpi-owed' if acc.balance > 0 }}"><div class="kpi-label">{{ "Overpaid" if acc.balance < 0 else "Still owed" }}</div><div class="kpi-value"><span class="num {{ 'neg' if acc.balance > 0 }}">{{ (acc.balance if acc.balance >= 0 else -acc.balance) | money }}</span></div><div class="kpi-foot">{% if acc.adjusted %}{{ acc.adjusted | money }} closed without payment{% else %}oldest invoices paid first{% endif %}</div></div>
+      </div>
+      {% if acc.invoiced %}{% set pct = [100, (100 * (acc.received + acc.adjusted) / acc.invoiced) | round | int] | min %}
+      <div class="bar" title="{{ pct }}% paid"><span style="width:{{ pct }}%;background:var(--ok)"></span></div>{% endif %}
+    </div>
+    {% else %}
+    <div class="panel"><div class="empty-state">No issued invoices for this client yet.<br><span class="small">Write to the Telegram bot, e.g. “Invoice {{ client.name }} 1,200 EUR for consulting”.</span></div></div>
+    {% endfor %}
+
+    <div class="panel flush">
+      <div class="panel-head"><h2>Latest invoices</h2>{% if invoices | length > 6 %}<a class="small" href="?tab=invoices">All {{ invoices | length }} →</a>{% endif %}</div>
+      {% if invoices %}{{ invoice_rows(invoices[:6]) }}{% else %}<div class="empty-state">None yet.</div>{% endif %}
+    </div>
+    {% if payments %}
+    <div class="panel flush">
+      <div class="panel-head"><h2>Latest payments</h2>{% if payments | length > 6 %}<a class="small" href="?tab=payments">All {{ payments | length }} →</a>{% endif %}</div>
+      {{ payment_rows(payments[:6]) }}
+    </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2>Details</h2><button class="btn ghost small" type="button" data-open="edit-drawer">Edit</button></div>
+      <table class="kv small">
+        <tr><th>Address</th><td>{{ client.address or "–" }}{% if client.city %}<br>{{ client.city }}{% endif %}{% if client.country %}, {{ client.country }}{% endif %}</td></tr>
+        <tr><th>Contact</th><td>{{ client.contact_name or "–" }}{% if client.phone %}<br>{{ client.phone }}{% endif %}</td></tr>
+        <tr><th>Email</th><td>{{ client.email or "–" }}</td></tr>
+        <tr><th>IBAN</th><td class="mono">{{ client.iban or "–" }}</td></tr>
+        <tr><th>Delivery</th><td>{% for ch in (client.delivery_channels or []) %}<span class="badge ok">{{ ch }}</span> {% else %}<span class="badge grey">none</span>{% endfor %}</td></tr>
+        {% if client.notes %}<tr><th>Notes</th><td>{{ client.notes }}</td></tr>{% endif %}
+      </table>
+    </div>
+
+    <div class="panel">
+      <h2>Invoice requests</h2>
+      <p class="muted small" style="margin-top:-6px">A secret link where this client can ask for an invoice. Requests arrive in Telegram; only your team turns them into drafts. Share it only with this client.</p>
+      {% if client.request_token %}
+        {% set link = request_link %}
+        <input type="text" readonly value="{{ link }}" class="mono" onclick="this.select()" style="margin-bottom:8px">
+        <div class="actions" style="margin-bottom:14px">
+          <button type="button" class="btn secondary small copy-link" data-url="{{ link }}">Copy</button>
+          <a class="btn secondary small" href="{{ link }}" target="_blank" rel="noopener">Open</a>
+          {{ post_button("/admin/clients/%d/request-link?do=rotate" % client.id, "New link", csrf, "btn secondary small", "The old link will stop working. Continue?") }}
+          {{ post_button("/admin/clients/%d/request-link?do=disable" % client.id, "Disable", csrf, "btn danger small", "Disable the request link?") }}
+        </div>
+        <form method="post" action="/admin/clients/{{ client.id }}/request-link?do=companies">
+          {{ csrf_input(csrf) }}
+          <label class="small" style="font-weight:550">Companies the client may choose <span class="muted">(none = all with a bank account)</span></label>
+          <div class="actions" style="margin:6px 0 10px">{% for c in companies %}<label class="check"><input type="checkbox" name="companies" value="{{ c.code }}" {{ 'checked' if c.code in (client.request_companies or []) }}> {{ c.code }}</label>{% endfor %}</div>
+          <button class="btn secondary small" type="submit">Save companies</button>
+        </form>
+      {% else %}
+        {{ post_button("/admin/clients/%d/request-link?do=enable" % client.id, "Create request link", csrf, "btn secondary small") }}
+      {% endif %}
+      {% if requests %}
+      <ul class="feed" style="margin-top:12px">
+        {% for r, code in requests[:8] %}
+        <li><span class="when">{{ r.created_at.strftime("%d.%m.%Y") }}</span><span class="what"><span class="code">{{ code }}</span>{{ "{:,.2f}".format(req_total(r.lines)) }} {{ r.currency }}</span>
+          <span class="badge {{ 'ok' if r.status.value == 'DRAFTED' else ('grey' if r.status.value == 'DECLINED') }}">{{ r.status.value | lower }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+
+    <div class="panel">
+      <h2>Manage</h2>
+      <div class="stack">
+        <div class="row">
+          {{ post_button("/admin/clients/%d/archive" % client.id, "Restore client" if client.archived else "Archive client", csrf, "btn secondary small") }}
+          <span class="small muted">{{ "Back in Telegram suggestions." if client.archived else "Hides it from Telegram suggestions; keeps everything." }}</span>
+        </div>
+        <div class="row">
+          <button class="btn secondary small" type="button" data-open="merge-modal">Merge into…</button>
+          <span class="small muted">For duplicates{% if dups %} <span class="badge warn">{{ dups | length }} likely</span>{% endif %}.</span>
+        </div>
+        <div class="row">
+          <button class="btn danger small" type="button" data-open="delete-modal">Delete client</button>
+          <span class="small muted">{% if usage.deletable %}No issued invoices.{% else %}Not possible: {{ usage.invoices }} issued invoice(s){% if usage.contracts %}, {{ usage.contracts }} contract(s){% endif %}.{% endif %}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<dialog class="drawer" id="edit-drawer" data-autoopen="{{ '1' if errors else '0' }}" aria-labelledby="edit-title">
+  <form method="post" action="/admin/clients/{{ client.id }}" style="display:contents">
+    {{ csrf_input(csrf) }}
+    <div class="drawer-head"><h2 id="edit-title">Edit client</h2><button class="btn ghost small" type="button" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="drawer-body">{% include "_client_fields.html" %}</div>
+    <div class="drawer-foot"><button class="btn secondary" type="button" data-close>Cancel</button><button class="btn" type="submit">Save client</button></div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="merge-modal" data-autoopen="{{ '1' if merge_error else '0' }}" aria-labelledby="merge-title">
+  <form method="post" action="/admin/clients/{{ client.id }}/merge">
+    {{ csrf_input(csrf) }}
+    <div class="drawer-head"><h2 id="merge-title">Merge into another client</h2><button class="btn ghost small" type="button" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="drawer-body">
+      <p class="small" style="margin-top:0">Everything of <b>{{ client.name }}</b> ({{ usage.invoices + usage.drafts }} invoice(s), {{ usage.requests }} request(s), contracts) moves to the client you keep. Its empty fields are filled from this profile, balances are recalculated, and this profile is deleted. Issued invoices keep the details printed on them.</p>
+      {% if others %}
+      <div class="field"><label for="merge-target">Keep this client</label>
+        <select id="merge-target" name="target_id" required>
+          <option value="">Choose…</option>
+          {% for o in others %}<option value="{{ o.id }}">{% if o.id in dups %}★ {% endif %}{{ o.name }}{% if o.eik %} · {{ o.eik }}{% endif %}{% if o.archived %} (archived){% endif %}</option>{% endfor %}
+        </select>
+        <div class="hint">★ looks like the same client (same company ID or name).</div>
+      </div>
+      <label class="check"><input type="checkbox" name="confirm"> I understand that {{ client.name }} will be removed after the merge.</label>
+      {% else %}<p class="muted">There is no other client to merge into.</p>{% endif %}
+    </div>
+    <div class="drawer-foot"><button class="btn secondary" type="button" data-close>Cancel</button>{% if others %}<button class="btn" type="submit">Merge</button>{% endif %}</div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="delete-modal" data-autoopen="{{ '1' if delete_error else '0' }}" aria-labelledby="delete-title">
+  <form method="post" action="/admin/clients/{{ client.id }}/delete">
+    {{ csrf_input(csrf) }}
+    <div class="drawer-head"><h2 id="delete-title">Delete client</h2><button class="btn ghost small" type="button" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="drawer-body">
+      {% if usage.deletable %}
+      <p class="small" style="margin-top:0">This permanently deletes <b>{{ client.name }}</b>{% if usage.drafts or usage.requests %}, with {{ usage.drafts }} draft(s) and {{ usage.requests }} invoice request(s){% endif %}. It cannot be undone.</p>
+      <div class="field"><label for="del-confirm">Type <b>{{ client.name }}</b> to confirm</label>
+        <input id="del-confirm" type="text" name="confirm" autocomplete="off" data-confirm-text="{{ client.name.strip() }}"></div>
+      {% else %}
+      <p class="small" style="margin-top:0"><b>{{ client.name }}</b> has {{ usage.invoices }} issued invoice(s){% if usage.contracts %} and {{ usage.contracts }} contract(s){% endif %}, so it can't be deleted: the invoices and their payments must keep their client. <b>Archive</b> it to hide it, or <b>merge</b> it into the profile that should keep them.</p>
+      {% endif %}
+    </div>
+    <div class="drawer-foot"><button class="btn secondary" type="button" data-close>Cancel</button>{% if usage.deletable %}<button class="btn danger solid" type="submit">Delete permanently</button>{% endif %}</div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll(".copy-link").forEach(b => b.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(b.dataset.url); b.textContent = "Copied"; }
+  catch { window.prompt("Copy the link:", b.dataset.url); }
+}));
+</script>
+{% endblock %}

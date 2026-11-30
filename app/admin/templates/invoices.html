@@ -2,19 +2,30 @@
 {% set section = "invoices" %}
 {% block title %}Invoices{% endblock %}
 {% block content %}
-<div class="panel-head"><h1 style="margin:0">Invoices</h1><a class="btn secondary small" href="/admin/invoices/import">Import past invoices</a></div>
-<p class="sub">Created and approved in Telegram. Client links open the issued PDF without a login.</p>
-<div class="panel">
+<div class="page-head">
+  <div><h1>Invoices</h1><p class="sub">Created and approved in Telegram. Client links open the issued PDF without a login.</p></div>
+  <a class="btn secondary" href="/admin/invoices/import">Import past invoices</a>
+</div>
+<form method="get" class="row" style="margin-bottom:14px">
+  <input type="search" name="q" value="{{ q }}" placeholder="Number or client" style="max-width:280px">
+  <input type="hidden" name="status" value="{{ status }}">
+  <nav class="tabs" style="margin:0;border:0">
+    {% for key, label in (("", "All"), ("DRAFT", "Drafts"), ("APPROVED", "Approved"), ("SENT", "Sent"), ("PAID", "Paid"), ("CANCELLED", "Cancelled")) %}
+    <a href="?status={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if status == key }}">{{ label }}{% if key and counts.get(key) %} <span class="muted">{{ counts[key] }}</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+</form>
+<div class="panel flush">
   {% if rows %}
-  <table class="list">
-    <thead><tr><th>No</th><th>Issuer → Client</th><th style="text-align:right">Total</th><th>Status</th><th>Dates</th><th></th></tr></thead>
+  <table class="list stack-sm">
+    <thead><tr><th>No</th><th>Issuer → Client</th><th class="r">Total</th><th>Status</th><th>Dates</th><th></th></tr></thead>
     <tbody>
     {% for inv, code, client in rows %}
     <tr>
       <td class="mono">{{ inv.number or "draft #%d" % inv.id }}{% if inv.kind == "credit_note" %} <span class="badge grey">credit note</span>{% endif %}</td>
-      <td><span class="badge">{{ code }}</span> → {{ client }}</td>
-      <td style="text-align:right;white-space:nowrap">{{ "{:,.2f}".format(inv.amount_gross) }} {{ inv.currency }}</td>
-      <td><span class="badge {{ 'ok' if inv.status.value in ('SENT', 'PAID') else ('grey' if inv.status.value == 'CANCELLED' else '') }}">{{ inv.status.value }}</span>{% if inv.partially_paid %}<div class="small muted" style="white-space:nowrap">part paid · {{ "{:,.2f}".format(inv.remaining) }} due</div>{% elif inv.remaining < 0 %}<div class="small muted">overpaid {{ "{:,.2f}".format(-inv.remaining) }}</div>{% endif %}</td>
+      <td><span class="code">{{ code }}</span> → <a href="/admin/clients/{{ inv.counterparty_id }}" style="color:inherit">{{ client }}</a></td>
+      <td class="r num" data-label="Total">{{ inv.amount_gross | money }} <span class="cur">{{ inv.currency }}</span></td>
+      <td><span class="badge {{ 'ok' if inv.status.value == 'PAID' else ('grey' if inv.status.value in ('CANCELLED', 'DRAFT') else 'blue') }}">{{ inv.status.value | lower }}</span>{% if inv.partially_paid %}<div class="small muted" style="white-space:nowrap">part paid · {{ "{:,.2f}".format(inv.remaining) }} due</div>{% elif inv.remaining < 0 %}<div class="small muted">overpaid {{ "{:,.2f}".format(-inv.remaining) }}</div>{% endif %}</td>
       <td class="small muted">{% if inv.issue_date %}{{ inv.issue_date.strftime("%d.%m.%Y") }}{% endif %}{% if inv.due_date %} → {{ inv.due_date.strftime("%d.%m.%Y") }}{% endif %}</td>
       <td class="actions" style="justify-content:flex-end">
         <a class="btn secondary small" href="/admin/invoices/{{ inv.id }}/pdf" target="_blank">PDF</a>
@@ -25,7 +36,7 @@
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<div class="empty">No invoices yet. Write to the Telegram bot to create one.</div>{% endif %}
+  {% else %}<div class="empty-state">{% if q or status %}Nothing matches.{% else %}No invoices yet. Write to the Telegram bot to create one.{% endif %}</div>{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}

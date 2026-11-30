@@ -5,7 +5,7 @@
 {% macro v(name) %}{{ values[name] if name in values else (account[name] if account[name] is not none else "") }}{% endmacro %}
 {% block title %}Bank account{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin">Companies</a> / <a href="/admin/companies/{{ company.id }}">{{ company.name }}</a> /</div>
+<div class="crumbs"><a href="/admin/companies">Companies</a> / <a href="/admin/companies/{{ company.id }}">{{ company.name }}</a> /</div>
 <h1>{{ "Add bank account" if is_new else account.label }}</h1>
 <p class="sub">The invoice currency picks which account is printed; the default one wins per currency.</p>
 {% if errors %}<div class="alert">Please fix the highlighted fields.</div>{% endif %}

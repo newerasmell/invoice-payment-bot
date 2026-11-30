@@ -5,7 +5,7 @@
 {% macro v(name) %}{{ values[name] if name in values else (company[name] if company[name] is not none else "") }}{% endmacro %}
 {% block title %}{{ "New company" if is_new else company.name }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin">Companies</a> /</div>
+<div class="crumbs"><a href="/admin/companies">Companies</a> /</div>
 <h1>{{ "New company" if is_new else (company.legal_name or company.name) }}</h1>
 <p class="sub">{{ "Create an issuer profile." if is_new else "Issuer profile, bank accounts and invoice templates." }}</p>
 {% if errors %}<div class="alert">Please fix the highlighted fields.</div>{% endif %}
@@ -38,7 +38,7 @@
   </div>
   <div class="actions" style="margin-top:18px">
     <button class="btn" type="submit">{{ "Create company" if is_new else "Save profile" }}</button>
-    <a class="btn secondary" href="/admin">Cancel</a>
+    <a class="btn secondary" href="/admin/companies">Cancel</a>
   </div>
 </form>
 

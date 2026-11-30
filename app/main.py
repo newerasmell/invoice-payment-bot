@@ -10,6 +10,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import public as public_routes
 from app import webhooks
+from app.admin import client_pages as _client_pages  # noqa: F401 - client page, merge, statement
+from app.admin import home as _home  # noqa: F401 - registers Home and search
 from app.admin import people as _people  # noqa: F401 - registers sign-in and user routes
 from app.admin import routes as admin
 from app.admin import settings_page as _settings_page  # noqa: F401 - registers Settings

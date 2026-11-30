@@ -3,7 +3,7 @@
 {% set section = "companies" %}
 {% block title %}{{ tpl.name }} · Template{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin">Companies</a> / <a href="/admin/companies/{{ company.id }}#templates">{{ company.name }}</a> /</div>
+<div class="crumbs"><a href="/admin/companies">Companies</a> / <a href="/admin/companies/{{ company.id }}#templates">{{ company.name }}</a> /</div>
 <div class="panel-head">
   <div>
     <h1>{{ tpl.name }} {% if company.default_template_id == tpl.id %}<span class="badge ok">default</span>{% endif %}</h1>

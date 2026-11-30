@@ -2,33 +2,57 @@
 {% set section = "clients" %}
 {% block title %}Clients{% endblock %}
 {% block content %}
-<div class="panel-head">
+<div class="page-head">
   <div>
     <h1>Clients</h1>
-    <p class="sub">Who we invoice, and where approved invoices are delivered.</p>
+    <p class="sub">Who we invoice, what they owe, and where approved invoices are delivered.</p>
   </div>
-  <a class="btn" href="/admin/clients/new">+ New client</a>
+  <a class="btn" href="/admin/clients/new"><svg class="i"><use href="#i-plus"/></svg>New client</a>
 </div>
-<div class="panel">
+
+{% if duplicates %}
+<div class="note">
+  <b>{{ duplicates | length }} possible duplicate{{ '' if duplicates | length == 1 else 's' }}:</b>
+  {% for a, b in duplicates[:5] %}<a href="/admin/clients/{{ b.id }}">{{ b.name }}</a> ↔ <a href="/admin/clients/{{ a.id }}">{{ a.name }}</a>{{ "," if not loop.last }} {% endfor %}
+  <span class="small">Open one and use <i>Merge into…</i>.</span>
+</div>
+{% endif %}
+
+<form method="get" class="row" style="margin-bottom:14px">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search by name, company ID or email" style="max-width:340px">
+  <input type="hidden" name="show" value="{{ show }}">
+  <nav class="tabs" style="margin:0;border:0">
+    <a href="?show=active{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if show == 'active' }}">Active</a>
+    <a href="?show=archived{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if show == 'archived' }}">Archived <span class="muted">{{ archived_count }}</span></a>
+    <a href="?show=all{% if q %}&q={{ q | urlencode }}{% endif %}" class="{{ 'active' if show == 'all' }}">All</a>
+  </nav>
+</form>
+
+<div class="panel flush">
   {% if clients %}
-  <table class="list">
-    <thead><tr><th>Name</th><th>Company ID / VAT</th><th>Delivery</th><th></th></tr></thead>
+  <table class="list stack-sm">
+    <thead><tr><th>Name</th><th>Company ID / VAT</th><th>Delivery</th><th class="r">Invoices</th><th class="r">Still owed</th></tr></thead>
     <tbody>
     {% for c in clients %}
-    <tr {% if c.archived %}style="opacity:.55"{% endif %}>
-      <td><a href="/admin/clients/{{ c.id }}"><b>{{ c.name }}</b></a>{% if c.archived %} <span class="badge grey">archived</span>{% endif %}
+    <tr data-href="/admin/clients/{{ c.id }}" {% if c.archived %}class="muted"{% endif %}>
+      <td><a href="/admin/clients/{{ c.id }}" style="color:inherit"><b>{{ c.name }}</b></a>{% if c.archived %} <span class="badge grey">archived</span>{% endif %}{% if c.company_id %} <span class="badge blue">ours</span>{% endif %}
         {% if c.contact_name %}<div class="muted small">{{ c.contact_name }}</div>{% endif %}</td>
-      <td class="small">{{ c.eik or "" }}{% if c.eik and c.vat_id %} · {% endif %}{{ c.vat_id or "" }}</td>
-      <td class="small">
+      <td class="small" data-label="ID">{{ c.eik or "" }}{% if c.eik and c.vat_id %} · {% endif %}{{ c.vat_id or "" }}</td>
+      <td class="small" data-label="Delivery">
         {% for ch in (c.delivery_channels or []) %}<span class="badge ok">{{ ch }}</span> {% else %}<span class="badge grey">none</span>{% endfor %}
         {% if c.email %}<div class="muted">{{ c.email }}</div>{% endif %}
         {% if c.telegram_chat_id %}<div class="muted">Telegram {{ c.telegram_chat_id }}</div>{% endif %}
       </td>
-      <td style="text-align:right"><a class="btn secondary small" href="/admin/clients/{{ c.id }}">Edit</a></td>
+      <td class="r num" data-label="Invoices">{{ counts.get(c.id, 0) or "–" }}</td>
+      <td class="r num" data-label="Still owed">
+        {% for cur, v in (owed.get(c.id) or {}).items() %}<div class="{{ 'neg' if v > 0 }}">{% if v < 0 %}overpaid {{ (-v) | money }}{% else %}{{ v | money }}{% endif %} <span class="cur">{{ cur }}</span></div>{% else %}<span class="muted">–</span>{% endfor %}
+      </td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<div class="empty">No clients yet. They are also created from Telegram when you invoice someone new.</div>{% endif %}
+  {% else %}
+  <div class="empty-state">{% if q %}No client matches “{{ q }}”.{% elif show == 'archived' %}No archived clients.{% else %}No clients yet. They are also created from Telegram when you invoice someone new.{% endif %}</div>
+  {% endif %}
 </div>
 {% endblock %}

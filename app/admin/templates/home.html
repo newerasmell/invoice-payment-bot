@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{% if greeting_name %}Hello, {{ greeting_name }}{% else %}Home{% endif %}</h1>
+    <p class="sub">{{ today.strftime("%A, %d %B %Y") }} · what needs you, and where the money is.</p>
+  </div>
+  <div class="actions">
+    <a class="btn secondary" href="/admin/finance"><svg class="i"><use href="#i-chart"/></svg>Finance</a>
+    <a class="btn" href="/admin/clients/new"><svg class="i"><use href="#i-plus"/></svg>New client</a>
+  </div>
+</div>
+
+{% if checklist %}
+<div class="panel checklist">
+  <div class="panel-head"><h2>Getting started</h2><span class="small muted">{{ checklist | selectattr("done") | list | length }} of {{ checklist | length }} done</span></div>
+  <div class="progress"><span style="width:{{ (100 * (checklist | selectattr('done') | list | length) / (checklist | length)) | round | int }}%"></span></div>
+  <ol class="steps">
+  {% for x in checklist %}
+    <li class="{{ 'done' if x.done }}"><span class="dot">{% if x.done %}✓{% else %}{{ loop.index }}{% endif %}</span>
+      {% if x.done %}<span>{{ x.label }}</span>{% else %}<a href="{{ x.url }}">{{ x.label }}</a>{% endif %}</li>
+  {% endfor %}
+  </ol>
+</div>
+{% endif %}
+
+{% for cur, m in money %}
+<div class="kpis">
+  <a class="kpi {{ 'kpi-owed' if m.late }}" href="/admin/finance?currency={{ cur }}#open">
+    <div class="kpi-label">Owed to us</div>
+    <div class="kpi-value"><span class="num">{{ m.owed | money }}</span> <span class="cur">{{ cur }}</span></div>
+    <div class="kpi-foot">{{ m.open_n }} open invoice{{ '' if m.open_n == 1 else 's' }}</div>
+  </a>
+  <a class="kpi" href="/admin/finance?currency={{ cur }}#open">
+    <div class="kpi-label">Overdue</div>
+    <div class="kpi-value"><span class="num {{ 'neg' if m.late }}">{{ m.late | money }}</span> <span class="cur">{{ cur }}</span></div>
+    <div class="kpi-foot">{{ m.late_n }} invoice{{ '' if m.late_n == 1 else 's' }} past due</div>
+  </a>
+  <a class="kpi" href="/admin/finance?currency={{ cur }}&preset=this_month">
+    <div class="kpi-label">Received in {{ month_label }}</div>
+    <div class="kpi-value pos"><span class="num">{{ m["in"] | money }}</span> <span class="cur">{{ cur }}</span></div>
+    <div class="kpi-foot">into all bank accounts</div>
+  </a>
+  <a class="kpi" href="/admin/finance?currency={{ cur }}&preset=this_month">
+    <div class="kpi-label">Paid out in {{ month_label }}</div>
+    <div class="kpi-value"><span class="num">{{ m.out | money }}</span> <span class="cur">{{ cur }}</span></div>
+    <div class="kpi-foot">from all bank accounts</div>
+  </a>
+</div>
+{% endfor %}
+
+<div class="split">
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2>Needs attention</h2>{% if todos %}<span class="badge">{{ todos | sum(attribute="n") }}</span>{% endif %}</div>
+      {% for t in todos %}
+      <a class="todo" href="{{ t.url }}">
+        <span class="todo-icon {{ t.tone }}"><svg class="i"><use href="#i-{{ t.icon }}"/></svg></span>
+        <span class="stack" style="gap:0"><span class="todo-title">{{ t.title }}</span><span class="small muted">{{ t.text }}</span></span>
+        <span class="todo-count">{{ t.n }}</span>
+      </a>
+      {% else %}
+      <div class="empty-state">All clear. Nothing waits for you right now.</div>
+      {% endfor %}
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Companies</h2><a class="small" href="/admin/companies">All companies →</a></div>
+      {% if companies %}
+      <div class="grid">
+        {% for c in companies %}
+        <a class="card" href="/admin/companies/{{ c.id }}" style="color:inherit">
+          <div><span class="code">{{ c.code }}</span><span class="title">{{ c.legal_name or c.name }}</span></div>
+          <div class="small">{% for a in c.bank_accounts %}<span class="badge">{{ a.currency }} {{ a.iban | redact_iban }}</span> {% else %}<span class="badge grey">No bank account</span>{% endfor %}</div>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty-state">No companies yet.<br><a class="btn" href="/admin/companies/new">Create the first company</a></div>
+      {% endif %}
+    </div>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2>Connections</h2></div>
+      <table class="kv small">
+        <tr><th>Telegram bot</th><td>{% if runtime.bot_username %}<span class="badge ok">@{{ runtime.bot_username }}</span>{% elif runtime.bot_error %}<span class="badge err">error</span>{% else %}<span class="badge grey">not set</span>{% endif %}</td></tr>
+        <tr><th>Bank</th><td>{% set bank = request.app.state.settings.bank_provider.value %}<span class="badge {{ 'ok' if bank == 'paynetics' else 'grey' }}">{{ bank }}</span></td></tr>
+        <tr><th>Mode</th><td>{% if request.app.state.settings.dry_run %}<span class="badge warn">dry run</span>{% else %}<span class="badge ok">live</span>{% endif %}</td></tr>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Recent activity</h2><a class="small" href="/admin/audit">Audit log →</a></div>
+      <ul class="feed">
+      {% for a, label, who in activity %}
+        <li><span class="when">{{ a.ts.strftime("%d.%m %H:%M") }}</span>
+          <span class="what">{{ label }}{% if a.payload and a.payload.get("number") %} <span class="mono">{{ a.payload.number }}</span>{% elif a.payload and a.payload.get("name") %} · {{ a.payload.name }}{% endif %}
+            {% if who %}<span class="small muted"> · {{ who }}</span>{% endif %}</span></li>
+      {% else %}
+        <li class="muted">Nothing yet.</li>
+      {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

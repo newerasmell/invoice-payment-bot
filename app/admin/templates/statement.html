@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Statement of account · {{ st.client.name }} · {{ st.issuer.code }}</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 18mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #777; } }
+  * { box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Arial, "DejaVu Sans", sans-serif; color: #16181d; font-size: 9.5pt; line-height: 1.45; margin: 0; }
+  .page { max-width: 820px; margin: 0 auto; padding: {{ '0' if pdf else '28px 20px 60px' }}; }
+  h1 { font-size: 17pt; margin: 0 0 2px; letter-spacing: -.01em; }
+  .muted { color: #6b7180; }
+  .parties { display: flex; gap: 24px; margin: 18px 0 16px; }
+  .party { flex: 1; border: 1px solid #e3e4e8; border-radius: 6px; padding: 10px 12px; }
+  .party .lbl { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; color: #6b7180; margin-bottom: 3px; }
+  .party .nm { font-weight: 700; font-size: 10.5pt; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .05em; color: #6b7180; border-bottom: 1px solid #cfd2d8; padding: 6px 6px; }
+  td { padding: 5px 6px; border-bottom: 1px solid #eceef1; vertical-align: top; }
+  .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tr.open td, tr.close td { font-weight: 700; background: #f5f6f8; border-bottom: 1px solid #cfd2d8; }
+  tr.tot td { font-weight: 600; border-top: 1px solid #cfd2d8; }
+  .summary { margin-top: 16px; padding: 10px 12px; border-radius: 6px; background: #f5f6f8; }
+  .sign { display: flex; gap: 40px; margin-top: 42px; }
+  .sign div { flex: 1; border-top: 1px solid #9aa0ac; padding-top: 5px; font-size: 8.5pt; color: #6b7180; }
+  .bar { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 18px; font-family: system-ui, sans-serif; }
+  .bar a, .bar button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; border: 1px solid #d6d8de; background: #fff; color: #16181d; text-decoration: none; cursor: pointer; }
+  .bar .primary { background: #3b5bdb; color: #fff; border-color: #3b5bdb; }
+  @media print { .bar { display: none; } .page { padding: 0; } }
+</style>
+</head>
+<body>
+<div class="page">
+  {% if not pdf %}
+  <div class="bar">
+    <a href="/admin/clients/{{ st.client.id }}?tab=statement">← Back</a>
+    <button type="button" onclick="window.print()">Print</button>
+    <a class="primary" href="?issuer={{ st.issuer.id }}&currency={{ st.currency }}&from={{ st.start.isoformat() }}&to={{ st.end.isoformat() }}&format=pdf">Download PDF</a>
+  </div>
+  {% endif %}
+  <h1>Statement of account</h1>
+  <div class="muted">{{ st.start.strftime("%d.%m.%Y") }} – {{ st.end.strftime("%d.%m.%Y") }} · {{ st.currency }} · prepared {{ today.strftime("%d.%m.%Y") }}</div>
+
+  <div class="parties">
+    {% for lbl, p in (("Issued by", st.issuer), ("Client", st.client)) %}
+    <div class="party">
+      <div class="lbl">{{ lbl }}</div>
+      <div class="nm">{{ p.legal_name or p.name if p.legal_name is defined else p.name }}</div>
+      {% if p.eik %}<div>Company ID (EIK): {{ p.eik }}</div>{% endif %}
+      {% if p.vat_id %}<div>VAT number: {{ p.vat_id }}</div>{% endif %}
+      {% if p.address %}<div>{{ p.address }}{% if p.city %}, {{ p.city }}{% endif %}{% if p.country %}, {{ p.country }}{% endif %}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <table>
+    <thead><tr><th>Date</th><th>Document</th><th>Description</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th></tr></thead>
+    <tbody>
+      <tr class="open"><td>{{ st.start.strftime("%d.%m.%Y") }}</td><td colspan="4">Opening balance</td><td class="r">{{ "{:,.2f}".format(st.opening) }}</td></tr>
+      {% for x in st.lines %}
+      <tr>
+        <td>{{ x.day.strftime("%d.%m.%Y") if x.day else "" }}</td>
+        <td>{{ x.ref }}</td>
+        <td>{{ x.text }}</td>
+        <td class="r">{{ "{:,.2f}".format(x.debit) if x.debit else "" }}</td>
+        <td class="r">{{ "{:,.2f}".format(x.credit) if x.credit else "" }}</td>
+        <td class="r">{{ "{:,.2f}".format(x.balance) }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">No invoices or payments in this period.</td></tr>
+      {% endfor %}
+      <tr class="tot"><td colspan="3">Turnover in the period</td><td class="r">{{ "{:,.2f}".format(st.debits) }}</td><td class="r">{{ "{:,.2f}".format(st.credits) }}</td><td></td></tr>
+      <tr class="close"><td>{{ st.end.strftime("%d.%m.%Y") }}</td><td colspan="4">Closing balance</td><td class="r">{{ "{:,.2f}".format(st.closing) }}</td></tr>
+    </tbody>
+  </table>
+
+  <div class="summary">
+    {% if st.closing > 0 %}
+      On {{ st.end.strftime("%d.%m.%Y") }}, <b>{{ st.client.name }}</b> owes <b>{{ st.issuer.legal_name or st.issuer.name }}</b>
+      <b>{{ "{:,.2f}".format(st.closing) }} {{ st.currency }}</b>.
+    {% elif st.closing < 0 %}
+      On {{ st.end.strftime("%d.%m.%Y") }}, <b>{{ st.client.name }}</b> has paid
+      <b>{{ "{:,.2f}".format(-st.closing) }} {{ st.currency }}</b> more than invoiced by <b>{{ st.issuer.legal_name or st.issuer.name }}</b>.
+    {% else %}
+      On {{ st.end.strftime("%d.%m.%Y") }}, there is no balance outstanding between the parties.
+    {% endif %}
+    Please confirm this balance or send us your differences.
+  </div>
+
+  <div class="sign">
+    <div>For {{ st.issuer.legal_name or st.issuer.name }} · name, signature</div>
+    <div>For {{ st.client.name }} · name, signature</div>
+  </div>
+</div>
+</body>
+</html>

@@ -25,7 +25,7 @@
 
 {% if tips.count or tips.unmatched_without_idea %}
 <div class="panel tips">
-  <div class="panel-head"><h2>Suggestions</h2><span class="muted small">nothing changes until you click</span></div>
+  <div class="panel-head" id="suggestions"><h2>Suggestions</h2><span class="muted small">nothing changes until you click</span></div>
   {% for t in tips.links %}
   <div class="tip">
     <div><b>{{ "{:,.2f}".format(t.transfer.amount) }} {{ t.transfer.currency }}</b> from {{ t.transfer.payer_name or "?" }} ({{ t.transfer.booked_at.strftime("%d.%m.%Y") if t.transfer.booked_at else "" }}{% if t.transfer.reference %}, “{{ t.transfer.reference }}”{% endif %})
@@ -92,7 +92,7 @@
 </div>
 
 <div class="panel">
-  <div class="panel-head"><h2>Owed to us now</h2>
+  <div class="panel-head" id="open"><h2>Owed to us now</h2>
     <div class="actions"><span class="muted small">all open invoices, any date{% if open.partial %} · {{ open.partial }} partly paid{% endif %} · click a client for their account</span>
       <form method="post" action="/admin/finance/account/recalculate" class="inline" onsubmit="return confirm('Re-apply every client\'s payments to their invoices oldest first?')">{{ csrf_input(csrf) }}<input type="hidden" name="all" value="1"><button class="btn secondary small" type="submit">Apply oldest first to all clients</button></form></div></div>
   {% if open.rows %}
@@ -126,7 +126,7 @@
 </div>
 
 <div class="panel">
-  <div class="panel-head"><h2>We still have to pay</h2><span class="muted small">open payment instructions</span></div>
+  <div class="panel-head" id="payables"><h2>We still have to pay</h2><span class="muted small">open payment instructions</span></div>
   {% if payables %}
   <table class="list">
     <thead><tr><th>#</th><th>From → To</th><th class="r">Amount</th><th>Reference</th><th>Due</th><th>Status</th></tr></thead>

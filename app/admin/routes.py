@@ -43,6 +43,7 @@ from app.db.models import (
     FeeRuleType,
     Invoice,
     InvoiceRequest,
+    InvoiceStatus,
     InvoiceTemplate,
     NotePreset,
     Rule,
@@ -68,6 +69,19 @@ templates.env.globals["LAYOUTS"] = LAYOUTS
 templates.env.globals["FONTS"] = FONTS
 templates.env.globals["PAYOUT_MODES"] = PAYOUT_MODES
 templates.env.filters["env_code"] = lambda code: (code or "").upper().replace("-", "_")
+
+
+def _asset_version() -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    for name in ("admin.css", "admin.js"):
+        h.update((STATIC_DIR / name).read_bytes())
+    return h.hexdigest()[:10]
+
+
+templates.env.globals["ASSET_V"] = _asset_version()
+templates.env.filters["money"] = lambda v: "" if v is None else f"{v:,.2f}"
 
 public = APIRouter(prefix="/admin")
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
@@ -135,21 +149,21 @@ async def load_company(session: AsyncSession, company_id: int) -> Company:
 # --- companies ------------------------------------------------------------------
 
 
-@router.get("")
-async def companies_index(request: Request, session: DB) -> Response:
-    items = (
-        await session.scalars(
-            select(Company)
-            .options(selectinload(Company.bank_accounts), selectinload(Company.templates))
-            .order_by(Company.code)
-        )
-    ).all()
-    return render(
-        request,
-        "companies.html",
-        companies=items,
-        checklist=await _checklist(request, session, items),
+async def all_companies(session: AsyncSession) -> list[Company]:
+    return list(
+        (
+            await session.scalars(
+                select(Company)
+                .options(selectinload(Company.bank_accounts), selectinload(Company.templates))
+                .order_by(Company.code)
+            )
+        ).all()
     )
+
+
+@router.get("/companies")
+async def companies_index(request: Request, session: DB) -> Response:
+    return render(request, "companies.html", companies=await all_companies(session))
 
 
 async def _checklist(request: Request, session: DB, companies: list) -> list[dict] | None:
@@ -766,12 +780,51 @@ async def _companies(session: AsyncSession) -> list[Company]:
 
 @router.get("/clients")
 async def clients_index(request: Request, session: DB) -> Response:
-    items = (
-        await session.scalars(
-            select(Counterparty).order_by(Counterparty.archived, Counterparty.name)
+    from app import clients as cl
+
+    show = request.query_params.get("show") or "active"
+    q = (request.query_params.get("q") or "").strip()
+    query = select(Counterparty).order_by(Counterparty.name)
+    if show == "archived":
+        query = query.where(Counterparty.archived.is_(True))
+    elif show != "all":
+        query = query.where(Counterparty.archived.is_(False))
+    if q:
+        like = f"%{q}%"
+        query = query.where(
+            Counterparty.name.ilike(like)
+            | Counterparty.eik.ilike(like)
+            | Counterparty.email.ilike(like)
         )
-    ).all()
-    return render(request, "clients.html", clients=items)
+    items = (await session.scalars(query)).all()
+    owed: dict[int, dict[str, Decimal]] = {}
+    counts: dict[int, int] = {}
+    for inv in (
+        await session.scalars(
+            select(Invoice).where(
+                Invoice.kind == "invoice",
+                Invoice.status.not_in((InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED)),
+            )
+        )
+    ).all():
+        counts[inv.counterparty_id] = counts.get(inv.counterparty_id, 0) + 1
+        if inv.remaining:
+            cur = owed.setdefault(inv.counterparty_id, {})
+            cur[inv.currency] = cur.get(inv.currency, Decimal("0.00")) + inv.remaining
+    archived = await session.scalar(
+        select(func.count(Counterparty.id)).where(Counterparty.archived.is_(True))
+    )
+    return render(
+        request,
+        "clients.html",
+        clients=items,
+        owed=owed,
+        counts=counts,
+        show=show,
+        q=q,
+        archived_count=archived or 0,
+        duplicates=await cl.duplicates(session),
+    )
 
 
 @router.get("/clients/new")
@@ -814,15 +867,9 @@ async def client_edit(request: Request, client_id: int, session: DB) -> Response
     client = await session.get(Counterparty, client_id)
     if client is None:
         raise HTTPException(404, "Client not found")
-    return render(
-        request,
-        "client_form.html",
-        client=client,
-        values={},
-        errors={},
-        companies=await _companies(session),
-        **await _request_ctx(request, session, client),
-    )
+    from app.admin.client_pages import client_page
+
+    return await client_page(request, session, client)
 
 
 async def _request_ctx(request: Request, session: DB, client: Counterparty) -> dict[str, Any]:
@@ -881,16 +928,9 @@ async def client_update(request: Request, client_id: int, session: DB) -> Respon
     errors = f.FormErrors()
     data = _parse_client(form, errors)
     if errors:
-        return render(
-            request,
-            "client_form.html",
-            422,
-            client=client,
-            values=dict(form),
-            errors=errors,
-            companies=await _companies(session),
-            **await _request_ctx(request, session, client),
-        )
+        from app.admin.client_pages import client_page
+
+        return await client_page(request, session, client, 422, values=dict(form), errors=errors)
     changed = {k: str(v) for k, v in data.items() if getattr(client, k) != v}
     for k, v in data.items():
         setattr(client, k, v)
@@ -1563,18 +1603,35 @@ async def audit_csv(request: Request, session: DB) -> Response:
 
 @router.get("/invoices")
 async def invoices_index(request: Request, session: DB) -> Response:
-    rows = (
-        await session.execute(
-            select(Invoice, Company.code, Counterparty.name)
-            .join(Company, Company.id == Invoice.issuer_id)
-            .join(Counterparty, Counterparty.id == Invoice.counterparty_id)
-            .order_by(Invoice.id.desc())
-            .limit(200)
-        )
-    ).all()
+    status = (request.query_params.get("status") or "").upper()
+    q = (request.query_params.get("q") or "").strip()
+    query = (
+        select(Invoice, Company.code, Counterparty.name)
+        .join(Company, Company.id == Invoice.issuer_id)
+        .join(Counterparty, Counterparty.id == Invoice.counterparty_id)
+        .order_by(Invoice.id.desc())
+        .limit(300)
+    )
+    if status in InvoiceStatus.__members__:
+        query = query.where(Invoice.status == InvoiceStatus(status))
+    else:
+        status = ""
+    if q:
+        like = f"%{q}%"
+        query = query.where(Invoice.number.ilike(like) | Counterparty.name.ilike(like))
+    rows = (await session.execute(query)).all()
+    counts = dict(
+        (await session.execute(select(Invoice.status, func.count()).group_by(Invoice.status))).all()
+    )
     settings: Settings = request.app.state.settings
     return render(
-        request, "invoices.html", rows=rows, link=lambda inv: inv_svc.public_url(settings, inv)
+        request,
+        "invoices.html",
+        rows=rows,
+        status=status,
+        q=q,
+        counts={k.value: v for k, v in counts.items()},
+        link=lambda inv: inv_svc.public_url(settings, inv),
     )
 
 

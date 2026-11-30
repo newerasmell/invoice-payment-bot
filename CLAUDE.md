@@ -398,6 +398,21 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   7 days; `bot/auth.WhitelistMiddleware` lets only that `/start` through for strangers.
 - Home shows a "Getting started" checklist until setup is complete.
 
+## 10b16. SaaS stage 2: design, Home, search, clients (2026-11-30)
+- Admin design system in `admin/static/admin.css` (tokens on `:root`, dark via
+  `prefers-color-scheme` or the theme toggle → `data-theme`), `admin/static/admin.js` (⌘K / Ctrl+K /
+  "/" palette over `/admin/search`, mobile menu, `<dialog>` drawers/modals via `data-open`,
+  typed confirmations via `data-confirm-text`, clickable `tr[data-href]`). Assets are cache-busted
+  with `ASSET_V`. Tables with `stack-sm` become cards on phones.
+- `/admin` is Home (`admin/home.py`: checklist, money per currency, "Needs attention", recent
+  activity); the companies list moved to `/admin/companies`.
+- `app/clients.py`: `delete_client` only without issued invoices and contracts (drafts and
+  requests go with it); `merge_clients` moves invoices/contracts/requests to the kept profile,
+  fills its blanks and recalculates its accounts; `duplicates` = same EIK or normalised name.
+- Client page `/admin/clients/<id>` (`admin/client_pages.py`, `client.html`): accounts, invoices,
+  payments, edit drawer, archive / merge / delete, and the statement of account
+  (`app/statement.py`, `/admin/clients/<id>/statement?issuer&currency&from&to[&format=pdf]`).
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.
