@@ -67,8 +67,13 @@ MAX_FILE_MB = 10
 
 
 class Inv(CallbackData, prefix="iv"):
-    action: str  # ap | ed | rj | sd | ns
+    action: str  # ap | ed | rj | sd | ns | nt (pick a note preset)
     id: int
+
+
+class NoteP(CallbackData, prefix="np"):
+    inv: int
+    preset: int  # 0 = remove the note
 
 
 def _kb(rows: list[list[tuple[str, str]]]) -> InlineKeyboardMarkup:
@@ -86,7 +91,8 @@ def draft_kb(inv_id: int) -> InlineKeyboardMarkup:
                 (texts.BTN_APPROVE, Inv(action="ap", id=inv_id).pack()),
                 (texts.BTN_EDIT, Inv(action="ed", id=inv_id).pack()),
                 (texts.BTN_REJECT, Inv(action="rj", id=inv_id).pack()),
-            ]
+            ],
+            [(texts.BTN_NOTE, Inv(action="nt", id=inv_id).pack())],
         ]
     )
 
@@ -587,6 +593,59 @@ async def _guard_company(user: AllowedUser, issuer: Company, cb: CallbackQuery) 
     return True
 
 
+async def note_presets(s, company_id: int) -> list:  # noqa: ANN001
+    """Presets for this company plus the ones for all companies, by title."""
+    from app.db.models import NotePreset
+
+    q = select(NotePreset).where(
+        (NotePreset.company_id == company_id) | NotePreset.company_id.is_(None)
+    )
+    return list((await s.scalars(q.order_by(NotePreset.title))).all())
+
+
+async def on_note_preset(
+    cb: CallbackQuery,
+    callback_data: NoteP,
+    db: Database,
+    allowed_user: AllowedUser,
+    bot: Bot,
+) -> None:
+    from app.db.models import NotePreset
+
+    async with db.session() as s:
+        try:
+            b = await svc.load_bundle(s, callback_data.inv)
+        except svc.InvoiceError as e:
+            await cb.answer(str(e), show_alert=True)
+            return
+        if not await _guard_company(allowed_user, b.issuer, cb):
+            return
+        if b.invoice.status != InvoiceStatus.DRAFT:
+            await cb.answer("Only drafts can be changed", show_alert=True)
+            return
+        if callback_data.preset:
+            preset = await s.get(NotePreset, callback_data.preset)
+            if preset is None or preset.company_id not in (None, b.issuer.id):
+                await cb.answer("This note no longer exists", show_alert=True)
+                return
+            svc.set_note(b.invoice, svc.add_note(b.invoice.notes, preset.text))
+            label = preset.title
+        else:
+            svc.set_note(b.invoice, None)
+            label = "removed"
+        audit(
+            s,
+            actor_tg(allowed_user.telegram_id),
+            "invoice.note_set",
+            f"invoice:{b.invoice.id}",
+            {"preset": label},
+        )
+        await s.commit()
+    await cb.answer("Note updated")
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await send_draft_preview(bot, cb.message.chat.id, db, callback_data.inv)
+
+
 async def on_invoice_action(
     cb: CallbackQuery,
     callback_data: Inv,
@@ -679,6 +738,21 @@ async def on_invoice_action(
             await state.set_state(Flow.editing)
             await state.set_data({"invoice_id": inv_id})
             await cb.message.reply(texts.EDIT_PROMPT)
+            return
+
+        if action == "nt":
+            if b.invoice.status != InvoiceStatus.DRAFT:
+                await cb.answer("Only drafts can be changed", show_alert=True)
+                return
+            presets = await note_presets(s, b.issuer.id)
+            if not presets:
+                await cb.answer(texts.NO_NOTE_PRESETS, show_alert=True)
+                return
+            rows = [[(p.title[:60], NoteP(inv=inv_id, preset=p.id).pack())] for p in presets[:20]]
+            if b.invoice.notes:
+                rows.append([(texts.BTN_REMOVE_NOTE, NoteP(inv=inv_id, preset=0).pack())])
+            await cb.answer()
+            await cb.message.reply(texts.PICK_NOTE, reply_markup=_kb(rows))
             return
 
         if action == "ns":
@@ -863,4 +937,5 @@ def make_router() -> Router:
     r.message.register(on_text, content)
     r.callback_query.register(on_pick, Pick.filter())
     r.callback_query.register(on_invoice_action, Inv.filter())
+    r.callback_query.register(on_note_preset, NoteP.filter())
     return r

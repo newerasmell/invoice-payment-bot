@@ -50,7 +50,10 @@ async def _choices(session: DB) -> dict[str, Any]:
             select(Counterparty).where(Counterparty.archived.is_(False)).order_by(Counterparty.name)
         )
     ).all()
-    return {"companies": companies, "clients": clients}
+    from app.db.models import NotePreset
+
+    presets = (await session.scalars(select(NotePreset).order_by(NotePreset.title))).all()
+    return {"companies": companies, "clients": clients, "presets": presets}
 
 
 def _form_lines(form: FormData) -> list[dict[str, str]]:

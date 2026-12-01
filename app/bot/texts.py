@@ -146,6 +146,9 @@ NOT_NOW = "OK. Use /invoices to send it later."
 NO_INVOICES = "No invoices yet."
 
 BTN_APPROVE, BTN_EDIT, BTN_REJECT = "✅ Approve", "✏️ Edit", "❌ Reject"
+BTN_NOTE, BTN_REMOVE_NOTE = "📝 Note", "✖ Remove the note"
+PICK_NOTE = "📝 Pick a note for this invoice (it is added to the notes on the PDF):"
+NO_NOTE_PRESETS = "No note presets yet. Add them in the admin panel → Note presets."
 BTN_SEND, BTN_NOT_NOW = "📤 Send to client", "Not now"
 
 

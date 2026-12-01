@@ -449,6 +449,12 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   Status = Render service state + the instance's `/health`. DNS is a CNAME in Hostinger
   (the page shows name and target). Tests mock Render with `app.state.render_transport`.
 
+## 10b19. Note presets in use (2026-12-01)
+- Web invoice and recurring forms: "+ Add a saved note…" appends a preset to the notes (filtered
+  to the chosen company + global ones). Telegram drafts have a 📝 Note button (`Inv` action
+  `nt` → `NoteP` picker; preset 0 = remove); `svc.add_note` never adds the same text twice and
+  `svc.set_note` (drafts only) clears a pending first approval.
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.

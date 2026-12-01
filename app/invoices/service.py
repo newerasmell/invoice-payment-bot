@@ -225,6 +225,26 @@ async def update_draft(
     return inv
 
 
+def add_note(current: str | None, text: str) -> str:
+    """Append a preset to the notes (not twice)."""
+    text = text.strip()
+    if not current or not current.strip():
+        return text
+    if text in current:
+        return current
+    return f"{current.rstrip()}\n{text}"
+
+
+def set_note(inv: Invoice, notes: str | None) -> None:
+    """Change a draft's notes; a pending first approval no longer counts."""
+    if inv.status != InvoiceStatus.DRAFT:
+        raise InvoiceError("Only drafts can be changed")
+    if notes is None and inv.notes is None:
+        return
+    inv.notes = notes or None
+    inv.first_approved_by = inv.first_approved_at = None
+
+
 def draft_as_dict(b: InvoiceBundle) -> dict[str, Any]:
     """Current draft in the parser's shape, for edit requests."""
     inv = b.invoice

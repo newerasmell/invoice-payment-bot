@@ -43,7 +43,16 @@
 </table>
 </div>
 <div class="hint" id="total-hint">Total before VAT (or with VAT when prices include it). The PDF shows the exact VAT.</div>
-<div class="field" style="margin-top:16px"><label for="f-notes">Notes on the invoice</label>
+<div class="field" style="margin-top:16px">
+  <div class="row" style="justify-content:space-between;margin-bottom:5px">
+    <label for="f-notes" style="margin:0">Notes on the invoice</label>
+    {% if presets %}
+    <select id="f-preset" aria-label="Add a saved note" style="width:auto;min-width:220px;max-width:100%">
+      <option value="">+ Add a saved note…</option>
+      {% for n in presets %}<option value="{{ n.id }}" data-company="{{ n.company_id or '' }}" data-text="{{ n.text }}">{{ n.title }}</option>{% endfor %}
+    </select>
+    {% else %}<a class="small" href="/admin/notes" target="_blank">Save notes you use often</a>{% endif %}
+  </div>
   <textarea id="f-notes" name="notes">{{ values.get('notes') or '' }}</textarea></div>
 <script>
 (function () {
@@ -73,5 +82,19 @@
   const issuer = document.getElementById("f-issuer"), cur = document.getElementById("f-currency");
   issuer.addEventListener("change", () => { const o = issuer.selectedOptions[0]; if (o && o.dataset.currency && !cur.value) cur.value = o.dataset.currency; });
   recalc();
+  const preset = document.getElementById("f-preset"), notes = document.getElementById("f-notes");
+  if (preset) {
+    const filter = () => {  // only notes for the chosen company, plus the ones for all
+      const co = issuer.value;
+      [...preset.options].forEach(o => { if (o.value) o.hidden = !!(o.dataset.company && co && o.dataset.company !== co); });
+    };
+    issuer.addEventListener("change", filter); filter();
+    preset.addEventListener("change", () => {
+      const o = preset.selectedOptions[0]; if (!o || !o.value) return;
+      const text = o.dataset.text.trim();
+      if (!notes.value.includes(text)) notes.value = notes.value.trim() ? notes.value.trimEnd() + "\n" + text : text;
+      preset.value = ""; notes.focus();
+    });
+  }
 })();
 </script>

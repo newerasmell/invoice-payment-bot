@@ -57,7 +57,7 @@ async def test_full_flow_text_to_sent(harness: BotHarness, db) -> None:
     assert preview.document.filename.startswith("draft-")
     assert "Draft invoice" in preview.caption and "1,440.00 EUR" in preview.caption
     inv_id = int(buttons(preview)[0].rsplit(":", 1)[1])
-    assert buttons(preview) == [Inv(action=a, id=inv_id).pack() for a in ("ap", "ed", "rj")]
+    assert buttons(preview) == [Inv(action=a, id=inv_id).pack() for a in ("ap", "ed", "rj", "nt")]
 
     calls = await harness.click(Inv(action="ap", id=inv_id).pack())
     [final] = docs(calls)
