@@ -418,3 +418,13 @@ input[type=month] { width: 100%; border: 1px solid var(--line-2); border-radius:
 
 /* touch screens: 44 px targets (brand rule) */
 @media (pointer: coarse) { .btn { min-height: 44px; } .btn.small { min-height: 36px; } .nav a, .nav .linkbtn { min-height: 40px; } }
+
+/* Date / month fields: iOS Safari gives them an intrinsic minimum width and centred text, so
+   two side by side overlap. Let them shrink to their column and look like the other fields. */
+input[type=date], input[type=month], input[type=time], input[type=datetime-local] {
+  -webkit-appearance: none; appearance: none; display: block;
+  min-width: 0; max-width: 100%; width: 100%; text-align: left; line-height: 1.4;
+}
+input[type=date]::-webkit-date-and-time-value, input[type=month]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type=date]::-webkit-calendar-picker-indicator, input[type=month]::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
+.field, .form-grid > *, .fin-filters > *, .audit-filters > *, .imp-grid > * { min-width: 0; }

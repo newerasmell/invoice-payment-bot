@@ -192,7 +192,7 @@
     <form method="post" action="/admin/finance/history" class="actions">
       {{ csrf_input(csrf) }}
       <label class="small" for="since">Load earlier, since</label>
-      <input type="date" id="since" name="since" value="{{ period.start.isoformat() }}" style="width:180px">
+      <input type="date" id="since" name="since" value="{{ period.start.isoformat() }}" style="max-width:200px">
       <button class="btn secondary small" type="submit">Load bank history</button>
     </form>
   {% endif %}
