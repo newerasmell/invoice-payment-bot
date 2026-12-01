@@ -428,3 +428,8 @@ input[type=date], input[type=month], input[type=time], input[type=datetime-local
 input[type=date]::-webkit-date-and-time-value, input[type=month]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 input[type=date]::-webkit-calendar-picker-indicator, input[type=month]::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
 .field, .form-grid > *, .fin-filters > *, .audit-filters > *, .imp-grid > * { min-width: 0; }
+
+/* checklist marks: a drawn tick and the number, both exactly centred in the circle */
+.checklist .dot { line-height: 1; font-variant-numeric: tabular-nums; padding: 0; }
+.checklist .dot svg { width: 13px; height: 13px; display: block; fill: none; stroke: currentColor;
+  stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }

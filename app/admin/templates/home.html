@@ -18,7 +18,7 @@
   <div class="progress"><span style="width:{{ (100 * (checklist | selectattr('done') | list | length) / (checklist | length)) | round | int }}%"></span></div>
   <ol class="steps">
   {% for x in checklist %}
-    <li class="{{ 'done' if x.done }}"><span class="dot">{% if x.done %}✓{% else %}{{ loop.index }}{% endif %}</span>
+    <li class="{{ 'done' if x.done }}"><span class="dot">{% if x.done %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4L18 8.5"/></svg>{% else %}{{ loop.index }}{% endif %}</span>
       {% if x.done %}<span>{{ x.label }}</span>{% else %}<a href="{{ x.url }}">{{ x.label }}</a>{% endif %}</li>
   {% endfor %}
   </ol>
