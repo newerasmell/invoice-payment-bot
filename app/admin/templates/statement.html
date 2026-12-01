@@ -8,7 +8,7 @@
 <style>
   @page { size: A4; margin: 16mm 14mm 18mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #777; } }
   * { box-sizing: border-box; }
-  body { font-family: "Helvetica Neue", Arial, "DejaVu Sans", sans-serif; color: #16181d; font-size: 9.5pt; line-height: 1.45; margin: 0; }
+  body { font-family: Inter, "Helvetica Neue", Arial, "DejaVu Sans", sans-serif; color: #16181d; font-size: 9.5pt; line-height: 1.45; margin: 0; }
   .page { max-width: 820px; margin: 0 auto; padding: {{ '0' if pdf else '28px 20px 60px' }}; }
   h1 { font-size: 17pt; margin: 0 0 2px; letter-spacing: -.01em; }
   .muted { color: #6b7180; }
@@ -26,8 +26,8 @@
   .sign { display: flex; gap: 40px; margin-top: 42px; }
   .sign div { flex: 1; border-top: 1px solid #9aa0ac; padding-top: 5px; font-size: 8.5pt; color: #6b7180; }
   .bar { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 18px; font-family: system-ui, sans-serif; }
-  .bar a, .bar button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; border: 1px solid #d6d8de; background: #fff; color: #16181d; text-decoration: none; cursor: pointer; }
-  .bar .primary { background: #3b5bdb; color: #fff; border-color: #3b5bdb; }
+  .bar a, .bar button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid #d3d8dc; background: #fff; color: #16181d; text-decoration: none; cursor: pointer; }
+  .bar .primary { background: #0b6b63; color: #fff; border-color: #0b6b63; }
   @media print { .bar { display: none; } .page { padding: 0; } }
 </style>
 </head>

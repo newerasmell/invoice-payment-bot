@@ -1,48 +1,52 @@
-/* Ledgerhand admin: calm, dense, neutral. Light by default, dark via prefers-color-scheme
-   or the theme toggle (data-theme on <html>). Every colour comes from a token below. */
+@font-face {
+  font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("brand/inter-var-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212, U+2215;
+}
+/* Ledgerhand brand (same as ledgerhand.si): teal accent, neutral greys, Inter. */
 :root {
-  --bg: #f7f7f8; --panel: #ffffff; --panel-2: #fbfbfc; --hover: #f2f3f5; --sunken: #eef0f3;
-  --text: #16181d; --text-2: #3d424d; --muted: #6b7180; --faint: #9aa0ac;
-  --line: #e6e7eb; --line-2: #d6d8de; --focus: #9fb6ff;
-  --accent: #3b5bdb; --accent-hover: #3451c7; --accent-soft: #eef2ff; --accent-text: #2f4ac0;
-  --ok: #0f7a4a; --ok-bg: #ebf8f1; --ok-line: #b7e4cb;
-  --warn: #a15c07; --warn-bg: #fff7e8; --warn-line: #f6d79a;
-  --danger: #c0352b; --danger-bg: #fdf0ef; --danger-line: #f5c6c1;
-  --side: #fbfbfc; --side-line: #ececef;
-  --shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  --bg: #f6f7f8; --panel: #ffffff; --panel-2: #fafbfb; --hover: #f0f2f3; --sunken: #eef1f2;
+  --text: #16191d; --text-2: #2f353b; --muted: #555d66; --faint: #7b848d;
+  --line: #e3e6e9; --line-2: #d3d8dc; --focus: #1a56db;
+  --accent: #0b6b63; --accent-hover: #08554f; --accent-soft: #e7f3f1; --accent-text: #0b6b63; --on-accent: #ffffff;
+  --ok: #17663a; --ok-bg: #e8f5ec; --ok-line: #b9dfc6;
+  --warn: #8a5a00; --warn-bg: #fdf3dc; --warn-line: #f0d9a0;
+  --danger: #a4262c; --danger-bg: #fbeced; --danger-line: #f1c2c5;
+  --side: #ffffff; --side-line: #e3e6e9;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 16px rgba(16, 24, 40, .04);
   --shadow-lg: 0 12px 40px rgba(16, 24, 40, .16), 0 2px 6px rgba(16, 24, 40, .06);
-  --radius: 10px; --radius-sm: 7px;
-  --font: Inter, ui-sans-serif, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --radius: 12px; --radius-sm: 8px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   color-scheme: light;
   font-family: var(--font);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1115; --panel: #16191f; --panel-2: #14171c; --hover: #1e222a; --sunken: #1b1f26;
-    --text: #eceef2; --text-2: #c5c9d2; --muted: #9298a5; --faint: #6b7180;
-    --line: #262a33; --line-2: #333844; --focus: #4c63c9;
-    --accent: #6d8bff; --accent-hover: #86a0ff; --accent-soft: #1c2440; --accent-text: #9db2ff;
-    --ok: #4cc88b; --ok-bg: #12281e; --ok-line: #1f4a35;
-    --warn: #f0b45a; --warn-bg: #2b2112; --warn-line: #5a4320;
-    --danger: #ff7b70; --danger-bg: #2d1615; --danger-line: #5b2a27;
-    --side: #121419; --side-line: #22262e;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3);
+    --bg: #0f1214; --panel: #1a1f23; --panel-2: #161a1d; --hover: #20262b; --sunken: #161a1d;
+    --text: #e9ecef; --text-2: #cdd3d8; --muted: #a6afb8; --faint: #7d8790;
+    --line: #2a3136; --line-2: #353d43; --focus: #8ab4ff;
+    --accent: #5cc8b8; --accent-hover: #7fd8ca; --accent-soft: #14302c; --accent-text: #5cc8b8; --on-accent: #06201c;
+    --ok: #6fd39a; --ok-bg: #12301f; --ok-line: #1f4a32;
+    --warn: #f2c66d; --warn-bg: #3a2e10; --warn-line: #5a4a1e;
+    --danger: #ff9aa0; --danger-bg: #3a1619; --danger-line: #5e2a2e;
+    --side: #13171a; --side-line: #23292e;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
     --shadow-lg: 0 16px 48px rgba(0, 0, 0, .55);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0f1115; --panel: #16191f; --panel-2: #14171c; --hover: #1e222a; --sunken: #1b1f26;
-  --text: #eceef2; --text-2: #c5c9d2; --muted: #9298a5; --faint: #6b7180;
-  --line: #262a33; --line-2: #333844; --focus: #4c63c9;
-  --accent: #6d8bff; --accent-hover: #86a0ff; --accent-soft: #1c2440; --accent-text: #9db2ff;
-  --ok: #4cc88b; --ok-bg: #12281e; --ok-line: #1f4a35;
-  --warn: #f0b45a; --warn-bg: #2b2112; --warn-line: #5a4320;
-  --danger: #ff7b70; --danger-bg: #2d1615; --danger-line: #5b2a27;
-  --side: #121419; --side-line: #22262e;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .3);
-  --shadow-lg: 0 16px 48px rgba(0, 0, 0, .55);
+    --bg: #0f1214; --panel: #1a1f23; --panel-2: #161a1d; --hover: #20262b; --sunken: #161a1d;
+    --text: #e9ecef; --text-2: #cdd3d8; --muted: #a6afb8; --faint: #7d8790;
+    --line: #2a3136; --line-2: #353d43; --focus: #8ab4ff;
+    --accent: #5cc8b8; --accent-hover: #7fd8ca; --accent-soft: #14302c; --accent-text: #5cc8b8; --on-accent: #06201c;
+    --ok: #6fd39a; --ok-bg: #12301f; --ok-line: #1f4a32;
+    --warn: #f2c66d; --warn-bg: #3a2e10; --warn-line: #5a4a1e;
+    --danger: #ff9aa0; --danger-bg: #3a1619; --danger-line: #5e2a2e;
+    --side: #13171a; --side-line: #23292e;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
+    --shadow-lg: 0 16px 48px rgba(0, 0, 0, .55);
   color-scheme: dark;
 }
 
@@ -52,7 +56,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; li
   -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }
 a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 2px; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 svg.i { width: 16px; height: 16px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.7;
   stroke-linecap: round; stroke-linejoin: round; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
@@ -64,8 +68,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
   border-right: 1px solid var(--side-line); padding: 14px 10px; display: flex; flex-direction: column; gap: 1px; }
 .nav .brand { display: flex; align-items: center; gap: 9px; color: var(--text); font-weight: 650;
   font-size: 15px; letter-spacing: -.01em; padding: 4px 8px 14px; }
-.brand-mark { width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: #fff;
-  display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+.brand-mark { width: 26px; height: 26px; flex-shrink: 0; display: block; }
+.brand-mark rect { fill: var(--accent); } .brand-mark path { stroke: var(--on-accent); }
 .nav .search-btn { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 10px;
   border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: var(--radius-sm);
   padding: 6px 8px; font: inherit; font-size: 13px; cursor: pointer; box-shadow: var(--shadow); }
@@ -91,8 +95,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 main { padding: 28px clamp(16px, 3vw, 48px) 72px; min-width: 0; max-width: 1760px; width: 100%; }
 
 /* --- type ---------------------------------------------------------------------------- */
-h1 { font-size: 22px; line-height: 1.25; font-weight: 650; letter-spacing: -.015em; margin: 0 0 4px; }
-h2 { font-size: 15px; font-weight: 620; letter-spacing: -.005em; margin: 0 0 12px; }
+h1 { font-size: 23px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; margin: 0 0 4px; }
+h2 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; margin: 0 0 12px; }
 h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
 .sub { color: var(--muted); margin: 0 0 22px; }
 .crumbs { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
@@ -102,7 +106,7 @@ h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
 .mono { font-family: var(--mono); font-size: 12.5px; }
 .num { font-variant-numeric: tabular-nums; } .num.neg { color: var(--danger); }
 .cur { font-size: 12px; font-weight: 500; color: var(--muted); }
-h2.sec { font-size: 13px; margin: 8px 0 10px; color: var(--muted); font-weight: 600; }
+h2.sec { font-size: 12px; margin: 8px 0 10px; color: var(--accent-text); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
 
 /* --- surfaces ------------------------------------------------------------------------ */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px;
@@ -138,7 +142,7 @@ a.card:hover { border-color: var(--line-2); text-decoration: none; }
 
 /* --- buttons ------------------------------------------------------------------------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--accent);
-  background: var(--accent); color: #fff; border-radius: var(--radius-sm); padding: 6px 13px; font: inherit;
+  background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 6px 15px; font: inherit;
   font-weight: 550; font-size: 13.5px; cursor: pointer; text-decoration: none; white-space: nowrap;
   box-shadow: 0 1px 1px rgba(16, 24, 40, .08); transition: background .12s, border-color .12s; }
 .btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); text-decoration: none; }
@@ -148,7 +152,7 @@ a.card:hover { border-color: var(--line-2); text-decoration: none; }
 .btn.ghost:hover { background: var(--hover); }
 .btn.danger { background: var(--panel); color: var(--danger); border-color: var(--danger-line); }
 .btn.danger:hover { background: var(--danger-bg); }
-.btn.danger.solid { background: var(--danger); color: #fff; border-color: var(--danger); }
+.btn.danger.solid { background: var(--danger); color: var(--panel); border-color: var(--danger); }
 .btn.small { padding: 3px 9px; font-size: 12.5px; }
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
 .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-text); cursor: pointer; }
@@ -411,3 +415,6 @@ input[type=url], input[type=tel], input[type=month], select { min-height: 36px; 
 input[type=month] { width: 100%; border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 7px 10px; font: inherit; background: var(--panel); color: var(--text); }
 .fin-filters .btn, .audit-filters .btn, .filterbar .btn { min-height: 36px; }
 .fin-filters > .btn, .fin-filters > div > .btn { align-self: end; }
+
+/* touch screens: 44 px targets (brand rule) */
+@media (pointer: coarse) { .btn { min-height: 44px; } .btn.small { min-height: 36px; } .nav a, .nav .linkbtn { min-height: 40px; } }

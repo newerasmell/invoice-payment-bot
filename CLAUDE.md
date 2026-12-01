@@ -455,6 +455,15 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   `nt` → `NoteP` picker; preset 0 = remove); `svc.add_note` never adds the same text twice and
   `svc.set_note` (drafts only) clears a pending first approval.
 
+## 10b20. Brand (2026-12-01, from the website's brand kit)
+- Same look as ledgerhand.si: teal accent `#0B6B63` (dark theme `#5CC8B8` with dark text on
+  it, `--on-accent`), neutral greys, status colours ok/warn/err, Inter self-hosted
+  (`admin/static/brand/inter-var-latin.woff2`, OFL), 12 px cards, 8 px inputs, pill buttons,
+  44 px touch targets on touch screens. Tokens live only on `:root` in `admin.css`.
+- Logo mark: inline SVG `.brand-mark` (rect = `--accent`, tick = `--on-accent`); favicons and
+  the 512 px bot avatar are in `admin/static/brand/`; `/favicon.ico` serves the 32 px PNG.
+  Don't recolour or redraw the mark.
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.

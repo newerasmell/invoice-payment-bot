@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Set up · Ledgerhand</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b5bdb'/%3E%3Cpath d='M11 8v16h11' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="/admin/static/brand/mark.svg" type="image/svg+xml">
+<link rel="icon" href="/admin/static/brand/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/admin/static/brand/apple-touch-icon.png">
 <script>try{var t=localStorage.getItem("lh-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="/admin/static/admin.css?v={{ ASSET_V }}">
 </head>
 <body class="auth-body">
 <div class="auth-card">
-  <div class="auth-brand"><span class="brand-mark">L</span>Ledgerhand</div>
+  <div class="auth-brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8"/><path d="M9.5 8v15.5h5.5l8-9" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Ledgerhand</div>
   <h1>Create the owner account</h1>
   <p class="sub">The first person to sign in. You can add your team and set up the bank, the Telegram bot and your companies next, all from the browser.</p>
   {% if errors %}<div class="alert">{% for e in errors.values() %}{{ e }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endif %}
