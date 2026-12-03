@@ -225,6 +225,15 @@ def _parse_company(form: FormData, errors: f.FormErrors) -> dict[str, Any]:
     data["code"] = f.company_code(f.text(form, "code"), errors)
     data["invoice_prefix"] = f.text(form, "invoice_prefix") or ""
     data["invoice_next_number"] = f.integer(form, "invoice_next_number", errors, minimum=1)
+    raw_digits = f.text(form, "invoice_number_digits")
+    data["invoice_number_digits"] = None
+    if raw_digits:
+        digits = f.integer(form, "invoice_number_digits", errors, minimum=1)
+        if digits is not None and digits > 12:
+            errors["invoice_number_digits"] = "At most 12"
+        data["invoice_number_digits"] = None if digits == 10 else digits
+    if len(data["invoice_prefix"]) > 16:
+        errors["invoice_prefix"] = "At most 16 characters"
     data["default_currency"] = f.currency(
         f.text(form, "default_currency"), errors, "default_currency"
     )
@@ -266,8 +275,37 @@ async def company_create(request: Request, session: DB) -> Response:
 
 @router.get("/companies/{company_id}")
 async def company_edit(request: Request, company_id: int, session: DB) -> Response:
+    from app.invoices import numbering
+
     company = await load_company(session, company_id)
-    return render(request, "company_form.html", company=company, values={}, errors={})
+    return render(
+        request,
+        "company_form.html",
+        company=company,
+        values={},
+        errors={},
+        numbering=await numbering.suggestion(session, company),
+        next_label=inv_svc.number_for(company, company.invoice_next_number),
+    )
+
+
+@router.post("/companies/{company_id}/numbering")
+async def company_numbering(request: Request, company_id: int, session: DB) -> Response:
+    """Continue the series of the company's latest issued (e.g. imported) invoice."""
+    from app.invoices import numbering
+
+    await posted(request)
+    company = await load_company(session, company_id)
+    sug = await numbering.suggestion(session, company)
+    if sug is None:
+        return redirect(
+            f"/admin/companies/{company.id}", "Numbering is already up to date", request
+        )
+    numbering.apply(company, sug, actor(), session)
+    await session.commit()
+    return redirect(
+        f"/admin/companies/{company.id}", f"The next invoice will be {sug.example}", request
+    )
 
 
 @router.post("/companies/{company_id}")

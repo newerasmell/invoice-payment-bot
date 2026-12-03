@@ -749,3 +749,32 @@ def invite_welcome(name: str, role: str) -> str:
         f"Welcome, {escape(name)}! You are on the team as <b>{escape(role)}</b>.\n"
         "Send /help to see what I can do."
     )
+
+
+# --- learning from the previous invoice to the same client --------------------------------
+BTN_SAME_NO_FEE = "Same wording and terms, no fee"
+BTN_SAME_TERMS = "Same wording, terms and note"
+BTN_KEEP = "Keep it as it is"
+
+
+def reading_previous(number: str | None) -> str:
+    return f"🔎 Reading your last invoice to this client ({number}) to follow its format…"
+
+
+def btn_fee_on_top(pct, total) -> str:  # noqa: ANN001
+    return f"+ {pct}% fee → {total:,.2f}"
+
+
+def btn_fee_included(pct, amount) -> str:  # noqa: ANN001
+    return f"{amount:,.2f} including the {pct}% fee"
+
+
+def learned_header(number: str) -> str:
+    return f"✏️ Updated like {number}"
+
+
+def numbering_warning(code: str, latest: str, would_be: str, should_be: str) -> str:
+    return (
+        f"Numbering: {code}'s latest invoice is {latest}, but this one would get {would_be}. "
+        f"To continue with {should_be}: admin panel → Companies → {code} → Continue."
+    )

@@ -464,6 +464,24 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   the 512 px bot avatar are in `admin/static/brand/`; `/favicon.ico` serves the 32 px PNG.
   Don't recolour or redraw the mark.
 
+## 10b21. Numbering series, our company as client, learning from the last invoice (2026-12-03)
+- `invoices/numbering.py`: number = `invoice_prefix` (may contain `{year}`) + `invoice_number_digits`
+  zero-padded (None = 10); with `{year}` the count restarts at 1 when `invoice_number_year`
+  changes (in `service._approve`). Imports take over the series of the latest imported
+  invoice automatically while the company has no invoices of its own (`auto_adopt`);
+  otherwise the company page, Home and the Telegram draft show "Continue <next>"
+  (`numbering.suggestion` / `apply`, audited).
+- `companies.counterparty_for_company` reuses an unlinked client with the company's EIK or
+  legal name (e.g. created by imports) and links it; an empty linked duplicate is merged into
+  it. The parser no longer gets company-linked clients as separate clients. Imports whose
+  client EIK is one of our companies use that company's client profile.
+- `invoices/learning.py`: after a one-line Telegram draft, the last issued invoice to the same
+  issuer+client is studied (own invoices from their lines; imported ones by reading the PDF
+  once with `parser.read_document`, now returning `lines`, `vat_rate`, `notes`,
+  `payment_terms_days`; cached in `snapshot["original"]`). A % fee line is detected
+  (`detect_fee`); the bot offers + fee on top / fee included / same wording / keep (`Learn`
+  callback) and applies wording, VAT, terms and note with `update_draft`.
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.

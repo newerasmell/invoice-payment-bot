@@ -107,9 +107,10 @@ def sample_invoice(
 ) -> InvoiceView:
     """Realistic dummy invoice for template previews."""
     today = date.today()
-    prefix = company.invoice_prefix or ""
+    from app.invoices.service import number_for
+
     return InvoiceView(
-        number=f"{prefix}{company.invoice_next_number:010d}",
+        number=number_for(company, company.invoice_next_number),
         issue_date=today,
         due_date=today + timedelta(days=company.default_payment_terms_days),
         supplier=party_from_company(company),

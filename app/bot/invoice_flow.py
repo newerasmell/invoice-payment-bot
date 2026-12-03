@@ -2,6 +2,7 @@
 
 import logging
 from datetime import date
+from decimal import Decimal
 from html import escape
 from typing import Any
 
@@ -69,6 +70,11 @@ MAX_FILE_MB = 10
 class Inv(CallbackData, prefix="iv"):
     action: str  # ap | ed | rj | sd | ns | nt (pick a note preset)
     id: int
+
+
+class Learn(CallbackData, prefix="lr"):
+    inv: int
+    mode: str  # on_top | included | terms | keep
 
 
 class NoteP(CallbackData, prefix="np"):
@@ -189,7 +195,20 @@ async def send_draft_preview(
     """Draft PDF with Approve / Edit / Reject buttons (text only if the PDF engine is down)."""
     async with db.session() as s:
         b = await svc.load_bundle(s, inv_id)
-        caption = texts.draft_caption(b.invoice, b.issuer, b.client, _warnings(b, unclear))
+        warnings = _warnings(b, unclear)
+        from app.invoices import numbering
+
+        sug = await numbering.suggestion(s, b.issuer)
+        if sug is not None:
+            warnings.append(
+                texts.numbering_warning(
+                    b.issuer.code,
+                    sug.latest,
+                    svc.number_for(b.issuer, b.issuer.invoice_next_number),
+                    sug.example,
+                )
+            )
+        caption = texts.draft_caption(b.invoice, b.issuer, b.client, warnings)
         if header:
             caption = f"{header}\n{caption}"[:1000]
         try:
@@ -254,7 +273,8 @@ async def _parse(
         clients = await _clients(s)
     ctx = ParseContext(
         companies=[(c.code, c.legal_name or c.name) for c in all_companies],
-        clients=[(c.id, c.name) for c in clients],
+        # Clients that stand for one of our companies are offered as companies, not twice.
+        clients=[(c.id, c.name) for c in clients if c.company_id is None],
         today=date.today(),
         current_draft=current,
     )
@@ -350,11 +370,16 @@ async def start_invoice(
         }
     )
     await status.delete()
-    await _advance(message, state, db, settings, allowed_user)
+    await _advance(message, state, db, settings, allowed_user, parser)
 
 
 async def _advance(
-    message: Message, state: FSMContext, db: Database, settings: Settings, user: AllowedUser
+    message: Message,
+    state: FSMContext,
+    db: Database,
+    settings: Settings,
+    user: AllowedUser,
+    parser: InvoiceParser | None = None,
 ) -> None:
     data = await state.get_data()
     draft = InvoiceDraft.model_validate(data["draft"])
@@ -454,6 +479,7 @@ async def _advance(
         inv_id = inv.id
     await state.clear()
     await _send_preview(message, db, inv_id, draft.unclear)
+    await offer_previous(message, db, parser, inv_id)
 
 
 async def on_pick(
@@ -463,6 +489,7 @@ async def on_pick(
     db: Database,
     settings: Settings,
     allowed_user: AllowedUser,
+    parser: InvoiceParser,
 ) -> None:
     await cb.answer()
     if await state.get_state() != Flow.picking.state:
@@ -507,7 +534,7 @@ async def on_pick(
             data["client_id"] = client.id
     await state.set_data(data)
     await cb.message.delete()
-    await _advance(cb.message, state, db, settings, allowed_user)
+    await _advance(cb.message, state, db, settings, allowed_user, parser)
 
 
 def _known(c: Counterparty) -> dict[str, str]:
@@ -580,7 +607,7 @@ async def on_collect(
         )
         return
     await state.set_state(Flow.picking)
-    await _advance(message, state, db, settings, allowed_user)
+    await _advance(message, state, db, settings, allowed_user, parser)
 
 
 # --- draft actions --------------------------------------------------------------------------
@@ -591,6 +618,125 @@ async def _guard_company(user: AllowedUser, issuer: Company, cb: CallbackQuery) 
         await cb.answer(texts.NOT_YOUR_COMPANY, show_alert=True)
         return False
     return True
+
+
+async def offer_previous(
+    message: Message, db: Database, parser: InvoiceParser | None, inv_id: int
+) -> None:
+    """After a one-line draft: offer the structure of the last invoice to the same client
+    (its % fee, wording, note, terms). Only offered; a button applies it."""
+    from app.invoices import learning
+
+    try:
+        async with db.session() as s:
+            b = await svc.load_bundle(s, inv_id)
+            if len(b.invoice.lines) != 1 or b.invoice.kind != "invoice":
+                return
+            prev = await learning.previous_invoice(s, b.issuer.id, b.client.id, inv_id)
+            if prev is None:
+                return
+            needs_reading = prev.source == svc.InvoiceSource.IMPORT and not (
+                (prev.snapshot or {}).get("original")
+            )
+            if needs_reading:
+                if parser is None or not parser.available:
+                    return
+                await message.answer(texts.reading_previous(prev.number))
+            p = await learning.pattern_of(s, prev, parser)
+            await s.commit()
+            if not p.lines and not p.notes and p.terms_days is None:
+                return
+            amount = b.invoice.lines[0].amount
+            text = learning.offer_text(p, b.client.name, amount, b.invoice.currency)
+
+            def btn(label: str, mode: str) -> list[tuple[str, str]]:
+                return [(label, Learn(inv=inv_id, mode=mode).pack())]
+
+            rows = []
+            if p.fee_percent:
+                fee = learning._money(amount * p.fee_percent / 100)
+                rows.append(btn(texts.btn_fee_on_top(p.fee_percent, amount + fee), "on_top"))
+                rows.append(btn(texts.btn_fee_included(p.fee_percent, amount), "included"))
+            rows.append(
+                btn(texts.BTN_SAME_NO_FEE if p.fee_percent else texts.BTN_SAME_TERMS, "terms")
+            )
+            rows.append([(texts.BTN_KEEP, Learn(inv=inv_id, mode="keep").pack())])
+    except Exception:  # noqa: BLE001 - a suggestion must never break drafting
+        log.warning("could not learn from the previous invoice", exc_info=True)
+        return
+    await message.answer(text, reply_markup=_kb(rows))
+
+
+async def on_learn(
+    cb: CallbackQuery,
+    callback_data: Learn,
+    db: Database,
+    settings: Settings,
+    allowed_user: AllowedUser,
+    bot: Bot,
+) -> None:
+    from app.invoices import learning
+
+    if callback_data.mode == "keep":
+        await cb.answer("Kept as it is")
+        await cb.message.edit_reply_markup(reply_markup=None)
+        return
+    if callback_data.mode not in learning.MODES:
+        await cb.answer()
+        return
+    async with db.session() as s:
+        try:
+            b = await svc.load_bundle(s, callback_data.inv)
+        except svc.InvoiceError as e:
+            await cb.answer(str(e), show_alert=True)
+            return
+        if not await _guard_company(allowed_user, b.issuer, cb):
+            return
+        if b.invoice.status != InvoiceStatus.DRAFT:
+            await cb.answer("Only drafts can be changed", show_alert=True)
+            return
+        prev = await learning.previous_invoice(s, b.issuer.id, b.client.id, b.invoice.id)
+        if prev is None:
+            await cb.answer("The previous invoice is gone", show_alert=True)
+            return
+        p = await learning.pattern_of(s, prev)
+        amount = sum((ln.amount for ln in b.invoice.lines), Decimal(0))
+        inv = b.invoice
+        due_days = p.terms_days
+        if due_days is None and inv.due_date and inv.issue_date:
+            due_days = (inv.due_date - inv.issue_date).days
+        try:
+            await svc.update_draft(
+                s,
+                settings,
+                b,
+                issuer=b.issuer,
+                client=b.client,
+                lines=learning.lines_for(p, amount, callback_data.mode),
+                currency=inv.currency,
+                vat_rate=p.vat_rate if p.vat_rate is not None else inv.vat_rate,
+                include_vat=False,
+                due_in_days=due_days,
+                notes=svc.add_note(inv.notes, p.notes) if p.notes else inv.notes,
+                actor=actor_tg(allowed_user.telegram_id),
+            )
+        except svc.InvoiceError as e:
+            await cb.answer(str(e), show_alert=True)
+            return
+        audit(
+            s,
+            actor_tg(allowed_user.telegram_id),
+            "invoice.learned",
+            f"invoice:{inv.id}",
+            {"from": prev.number, "mode": callback_data.mode},
+        )
+        await s.commit()
+        number = prev.number
+    await cb.answer("Updated")
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await send_draft_preview(
+        bot, cb.message.chat.id, db, callback_data.inv, header=texts.learned_header(number)
+    )
 
 
 async def note_presets(s, company_id: int) -> list:  # noqa: ANN001
@@ -938,4 +1084,5 @@ def make_router() -> Router:
     r.callback_query.register(on_pick, Pick.filter())
     r.callback_query.register(on_invoice_action, Inv.filter())
     r.callback_query.register(on_note_preset, NoteP.filter())
+    r.callback_query.register(on_learn, Learn.filter())
     return r

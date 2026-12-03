@@ -9,6 +9,12 @@
 <h1>{{ "New company" if is_new else (company.legal_name or company.name) }}</h1>
 <p class="sub">{{ "Create an issuer profile." if is_new else "Issuer profile, bank accounts and invoice templates." }}</p>
 {% if errors %}<div class="alert">Please fix the highlighted fields.</div>{% endif %}
+{% if numbering %}
+<div class="note row" style="justify-content:space-between">
+  <span>The latest invoice of this company is <b class="mono">{{ numbering.latest }}</b>, but new invoices would be numbered <b class="mono">{{ next_label }}</b>. Continue the same numbering: the next invoice becomes <b class="mono">{{ numbering.example }}</b>.</span>
+  {{ post_button("/admin/companies/%d/numbering" % company.id, "Continue " ~ numbering.example, csrf, "btn small") }}
+</div>
+{% endif %}
 
 <form method="post" action="{{ '/admin/companies/new' if is_new else '/admin/companies/%d' % company.id }}" class="panel">
   {{ csrf_input(csrf) }}
@@ -29,8 +35,9 @@
   </div>
   <h2 style="margin-top:22px">Invoicing defaults</h2>
   <div class="form-grid">
-    {{ field("invoice_prefix", "Number prefix", v("invoice_prefix"), errors, hint="Optional; numbers are 10 digits") }}
-    {{ field("invoice_next_number", "Next invoice number", v("invoice_next_number"), errors, type="number", attrs='min="1"') }}
+    {{ field("invoice_prefix", "Number prefix", v("invoice_prefix"), errors, hint="Optional, e.g. INV-{year}- ({year} becomes the year; the count restarts every year)") }}
+    {{ field("invoice_number_digits", "Digits", values.get("invoice_number_digits", company.invoice_number_digits or 10), errors, type="number", attrs='min="1" max="12"', hint="Zero-padded: 3 → 007") }}
+    {{ field("invoice_next_number", "Next invoice number", v("invoice_next_number"), errors, type="number", attrs='min="1"', hint=("Next: " ~ next_label) if next_label else "") }}
     {{ field("default_currency", "Default currency", v("default_currency"), errors, attrs='maxlength="3"') }}
     {{ field("default_vat_rate", "Default VAT rate (%)", v("default_vat_rate"), errors) }}
     {{ field("default_payment_terms_days", "Payment terms (days)", v("default_payment_terms_days"), errors, type="number", attrs='min="0"') }}

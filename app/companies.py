@@ -112,11 +112,59 @@ def default_bank_account(
     return next((a for a in accounts if a.is_default), accounts[0] if accounts else None)
 
 
+async def _has_invoices(session: AsyncSession, client_id: int) -> bool:
+    from app.db.models import Invoice
+
+    return (
+        await session.scalar(select(Invoice.id).where(Invoice.counterparty_id == client_id))
+    ) is not None
+
+
+async def _client_twin(session: AsyncSession, company: Company) -> Counterparty | None:
+    """A client profile (not linked to any of our companies) for the same legal entity: same
+    company number, or the same legal name. The one with invoices wins."""
+    from app.payments.matching import norm_company_name
+
+    eik = (company.eik or "").strip().upper()
+    names = {norm_company_name(n) for n in (company.legal_name, company.name) if n} - {""}
+    found = []
+    for c in (
+        await session.scalars(select(Counterparty).where(Counterparty.company_id.is_(None)))
+    ).all():
+        same_eik = bool(eik) and (c.eik or "").strip().upper() == eik
+        if same_eik or norm_company_name(c.name) in names:
+            found.append(c)
+    if not found:
+        return None
+    scored = [(await _has_invoices(session, c.id), c.id, c) for c in found]
+    return max(scored, key=lambda x: (x[0], -x[1]))[2]
+
+
 async def counterparty_for_company(session: AsyncSession, company: Company) -> Counterparty:
     """The client profile that represents one of our own companies (created on first use)."""
     cp = await session.scalar(
         select(Counterparty).where(Counterparty.company_id == company.id).order_by(Counterparty.id)
     )
+    twin = await _client_twin(session, company)
+    if twin is not None:
+        # The same legal entity already exists as a client (e.g. from imported invoices): use
+        # it, so all invoices to this company stay on one client account.
+        if cp is not None:
+            if await _has_invoices(session, cp.id):
+                return cp  # both have invoices: leave it to a human (Clients → Merge)
+            from app.clients import merge_clients
+
+            await merge_clients(session, cp, twin, "system")
+        twin.company_id = company.id
+        audit(
+            session,
+            "system",
+            "client.linked_to_company",
+            f"client:{twin.id}",
+            {"name": twin.name, "company": company.code},
+        )
+        await session.flush()
+        return twin
     if cp is None:
         cp = Counterparty(
             name=company.legal_name or company.name,

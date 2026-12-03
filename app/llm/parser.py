@@ -10,7 +10,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 import anthropic
@@ -86,6 +86,30 @@ class PartyDetails(BaseModel):
         }
 
 
+class DocLine(BaseModel):
+    """One printed invoice line (copied as printed; amounts may be missing)."""
+
+    description: str = ""
+    quantity: Decimal | None = None
+    unit_price: Decimal | None = None
+    amount: Decimal | None = None
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _text(cls, v: Any) -> str:
+        return str(v or "").strip()[:500]
+
+    @field_validator("quantity", "unit_price", "amount", mode="before")
+    @classmethod
+    def _num(cls, v: Any) -> Decimal | None:
+        if v in (None, ""):
+            return None
+        try:
+            return Decimal(str(v).replace(" ", "").replace(",", ""))
+        except (InvalidOperation, ValueError):
+            return None
+
+
 class DocumentRead(BaseModel):
     """Both sides and the payment facts of an invoice (or a company details sheet)."""
 
@@ -103,6 +127,29 @@ class DocumentRead(BaseModel):
     currency: str | None = None
     total: Decimal | None = None  # amount due incl. VAT
     payment_reference: str | None = None
+    lines: list[DocLine] = Field(default_factory=list)  # the printed line items
+    vat_rate: Decimal | None = None  # percent printed, e.g. 0 or 20
+    notes: str | None = None  # footer / terms text printed on the invoice
+    payment_terms_days: int | None = None
+
+    @field_validator("vat_rate", mode="before")
+    @classmethod
+    def _vat(cls, v: Any) -> Decimal | None:
+        if v in (None, ""):
+            return None
+        try:
+            return Decimal(str(v).replace("%", "").strip())
+        except (InvalidOperation, ValueError):
+            return None
+
+    @field_validator("payment_terms_days", mode="before")
+    @classmethod
+    def _days(cls, v: Any) -> int | None:
+        try:
+            n = int(str(v).strip())
+        except (TypeError, ValueError):
+            return None
+        return n if 0 <= n <= 365 else None
 
     @field_validator("issue_date", "due_date", mode="before")
     @classmethod
@@ -254,6 +301,10 @@ _DOC_KEYS = [
     "currency",
     "total",
     "payment_reference",
+    "lines",
+    "vat_rate",
+    "notes",
+    "payment_terms_days",
 ]
 DOC_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -261,8 +312,25 @@ DOC_SCHEMA: dict[str, Any] = {
         "doc_type": {"type": "string", "enum": ["invoice", "company_details", "other"]},
         "issuer": PARTY_SCHEMA,
         "recipient": PARTY_SCHEMA,
-        **{k: _STR for k in _DOC_KEYS[3:]},
+        **{k: _STR for k in _DOC_KEYS[3:12]},
         "issuer_iban": _STR,
+        "lines": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string"},
+                    "quantity": _STR,
+                    "unit_price": _STR,
+                    "amount": _STR,
+                },
+                "required": ["description", "quantity", "unit_price", "amount"],
+                "additionalProperties": False,
+            },
+        },
+        "vat_rate": _STR,
+        "notes": _STR,
+        "payment_terms_days": _STR,
     },
     "required": _DOC_KEYS,
     "additionalProperties": False,
@@ -362,7 +430,14 @@ number. Split addresses into street address, city and country.
 - issuer_iban / issuer_bic / issuer_bank_name: the bank details printed for paying the issuer.
 - total: the final amount due including VAT, as a plain decimal string ("76908.00").
 - issue_date / due_date: YYYY-MM-DD. currency: ISO code (EUR, USD, GBP...).
-- payment_reference: the reference the payer is asked to use, if printed (else "")."""
+- payment_reference: the reference the payer is asked to use, if printed (else "").
+- lines: every invoice line as printed: the full description (keep its line breaks as "\n"), \
+quantity, unit price and line amount as plain decimal strings ("74488.00"). Not the subtotal, \
+VAT or total rows.
+- vat_rate: the VAT percentage printed ("0", "20"), else "".
+- notes: footer or terms text printed under the lines (e.g. "Payment due within 10 days..."), \
+else "". payment_terms_days: the payment term in days if printed or obvious from the dates, \
+else ""."""
 
 PARTY_SYSTEM = """You extract a company's details from an operator's reply and any attached \
 images or PDFs. Return only what is actually present; copy values exactly; never guess; \

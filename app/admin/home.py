@@ -138,6 +138,9 @@ async def home(request: Request, session: DB) -> Response:
     imports = await count(
         select(func.count(InvoiceImport.id)).where(InvoiceImport.status == ImportStatus.READY)
     )
+    from app.invoices import numbering
+
+    off_series = [c for c in companies if await numbering.suggestion(session, c) is not None]
     late_n = sum(m["late_n"] for m in money.values())
     todos = [
         t
@@ -191,6 +194,15 @@ async def home(request: Request, session: DB) -> Response:
                 "title": "Supplier invoices by email",
                 "text": "Waiting in Telegram",
                 "url": "/admin/finance#payables",
+            },
+            {
+                "n": len(off_series),
+                "icon": "invoice",
+                "tone": "amber",
+                "title": "Numbering doesn't continue your last invoices",
+                "text": ", ".join(c.code for c in off_series)
+                + " · open the company and press Continue",
+                "url": f"/admin/companies/{off_series[0].id}" if off_series else "/admin/companies",
             },
             {
                 "n": imports,

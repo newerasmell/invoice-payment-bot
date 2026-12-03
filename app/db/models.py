@@ -121,6 +121,10 @@ class Company(Timestamped, Base):
 
     invoice_prefix: Mapped[str] = mapped_column(String(16), default="")
     invoice_next_number: Mapped[int] = mapped_column(Integer, default=1)
+    # Number format: invoice_prefix (may contain {year}) + this many digits (None = 10).
+    invoice_number_digits: Mapped[int | None] = mapped_column(Integer)
+    # With {year} in the prefix: the year the sequence counts in (restarts at 1 next year).
+    invoice_number_year: Mapped[int | None] = mapped_column(Integer)
     default_currency: Mapped[str] = mapped_column(String(3), default="EUR")
     default_vat_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("20.00"))
     no_vat_note: Mapped[str | None] = mapped_column(Text)  # legal note printed when VAT is 0

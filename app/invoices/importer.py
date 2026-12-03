@@ -119,15 +119,6 @@ def _date(v: str, what: str) -> date | None:
     raise ImportError_(f"{what} is not a date (use 31.12.2026)")
 
 
-def _series_number(company: Company, number: str) -> int | None:
-    """The sequence number if `number` belongs to the company's series (prefix + digits)."""
-    prefix = company.invoice_prefix or ""
-    if prefix and not number.startswith(prefix):
-        return None
-    digits = number[len(prefix) :]
-    return int(digits) if digits.isdigit() else None
-
-
 async def _find_or_create_client(
     session: AsyncSession, data: dict[str, str]
 ) -> tuple[Counterparty, bool]:
@@ -135,6 +126,13 @@ async def _find_or_create_client(
     if not name:
         raise ImportError_("the client's name is missing")
     if number:
+        ours = await session.scalar(
+            select(Company).where(func.upper(Company.eik) == number.upper())
+        )
+        if ours is not None:  # one of our own companies as the client
+            from app.companies import counterparty_for_company
+
+            return await counterparty_for_company(session, ours), False
         found = await session.scalar(select(Counterparty).where(Counterparty.eik == number))
         if found:
             return found, False
@@ -236,10 +234,17 @@ async def import_invoice(
     inv.snapshot = snapshot_for(company, client, None, None)
     session.add(inv)
     moved = None
-    n = _series_number(company, number)
-    if n is not None and n >= company.invoice_next_number:
-        company.invoice_next_number = moved = n + 1
     await session.flush()
+    from app.invoices import numbering
+
+    n = numbering.in_series(company, number, issued.year)
+    yearly_now = "{year}" not in (company.invoice_prefix or "") or issued.year == date.today().year
+    if n is not None and yearly_now and n >= company.invoice_next_number:
+        company.invoice_next_number = moved = n + 1
+    elif n is None:  # another numbering than the company is set to: take it over if safe
+        adopted = await numbering.auto_adopt(session, company, actor)
+        if adopted is not None:
+            moved = adopted.next_n
     audit(
         session,
         actor,

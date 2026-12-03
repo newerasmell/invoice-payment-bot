@@ -69,8 +69,13 @@ def check_complete(b: "InvoiceBundle") -> str:
     return "; ".join(parts)
 
 
-def number_for(company: Company, n: int) -> str:
-    return f"{company.invoice_prefix or ''}{n:010d}"
+def number_for(company: Company, n: int, on: date | None = None) -> str:
+    from app.invoices import numbering
+
+    year = (on or date.today()).year
+    return numbering.format_number(
+        company.invoice_prefix or "", numbering.digits_of(company), n, year
+    )
 
 
 def _net_unit_price(price: Decimal, include_vat: bool, vat_rate: Decimal) -> Decimal:
@@ -511,6 +516,18 @@ async def _approve(
         if inv.first_approved_by == approver_tg:
             raise InvoiceError(
                 "You already gave the first approval. A different approver must give the second."
+            )
+    if "{year}" in (b.issuer.invoice_prefix or ""):
+        year = date.today().year
+        if b.issuer.invoice_number_year != year:  # a new year: the yearly series starts at 1
+            restart = b.issuer.invoice_number_year is not None
+            await session.execute(
+                update(Company)
+                .where(Company.id == b.issuer.id)
+                .values(
+                    invoice_number_year=year,
+                    **({"invoice_next_number": 1} if restart else {}),
+                )
             )
     # Atomic increment: concurrent approvals for the same issuer can never share a number.
     n = await session.scalar(
