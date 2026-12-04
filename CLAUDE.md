@@ -482,6 +482,12 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   (`detect_fee`); the bot offers + fee on top / fee included / same wording / keep (`Learn`
   callback) and applies wording, VAT, terms and note with `update_draft`.
 
+- Invoice layout **trade** (`invoices/layouts/trade.html.j2`, 2026-12-04): the look of TPL's own
+  invoices (name + INVOICE, bill-to with "<fee> %" and payment terms on the right, bordered
+  lines with Subtotal/VAT/TOTAL DUE inside the table, payment details with reference
+  "number / client", the note as an italic footer). The fee box comes from the `fee_info`
+  filter (`learning.detect_fee`). Font option "Arial" uses Arimo (Google Fonts, metric-equal).
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.

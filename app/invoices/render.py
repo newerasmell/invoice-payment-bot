@@ -37,7 +37,28 @@ _env = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
-_env.filters.update(money=_money, qty=_qty, date=_date, words=amount_in_words, tint=_tint)
+
+
+def _fee_info(inv: InvoiceView) -> dict[str, str] | None:
+    """A percentage fee line (e.g. "Service Fee (2%)" on an ad spend) for the terms box."""
+    import re
+
+    from app.invoices.learning import PastLine, detect_fee
+
+    found = detect_fee(
+        [PastLine(ln.description, ln.quantity, ln.unit_price, ln.amount) for ln in inv.lines]
+    )
+    if not found:
+        return None
+    fee, _, pct = found
+    first = fee.description.splitlines()[0] if fee.description else "Fee"
+    label = re.sub(r"\s*\(?\d+(?:[.,]\d+)?\s*%\)?", "", first).strip(" :-") or "Fee"
+    return {"label": label, "percent": f"{pct:.1f}" if pct == pct.to_integral() else f"{pct}"}
+
+
+_env.filters.update(
+    money=_money, qty=_qty, date=_date, words=amount_in_words, tint=_tint, fee_info=_fee_info
+)
 
 
 def render_invoice_html(inv: InvoiceView, layout: str, options: TemplateOptions) -> str:

@@ -9,6 +9,7 @@ LAYOUTS: dict[str, str] = {
     "classic": "Classic - header band, boxed parties",
     "modern": "Modern - accent sidebar, large total",
     "minimal": "Minimal - monochrome, lots of white space",
+    "trade": "Trade - totals inside the table, terms next to Bill to, note as footer",
 }
 
 FONTS: dict[str, str] = {
@@ -17,6 +18,7 @@ FONTS: dict[str, str] = {
     "Source Serif": "'Source Serif 4', Georgia, serif",
     "IBM Plex Sans": "'IBM Plex Sans', Arial, sans-serif",
     "Courier Prime": "'Courier Prime', 'Courier New', monospace",
+    "Arial": "Arimo, Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif",
 }
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

@@ -251,3 +251,33 @@ async def test_telegram_offers_the_previous_structure(
     calls = await harness.click(Inv(action="ap", id=inv_id).pack())
     [final] = [c for c in calls if isinstance(c, SendDocument)]
     assert final.document.filename == f"invoice-INV-{YEAR}-007.pdf"
+
+
+def test_trade_layout_looks_like_the_original_invoices() -> None:
+    from app.invoices.options import LAYOUTS, TemplateOptions
+    from app.invoices.render import render_invoice_html
+    from app.invoices.view import BankDetails, InvoiceView, Line, Party
+
+    assert "trade" in LAYOUTS
+    inv = InvoiceView(
+        number="INV-2026-007",
+        issue_date=date(2026, 12, 4),
+        due_date=date(2026, 12, 14),
+        supplier=Party(name="Trade Peak Limited", eik="15596647", country="England & Wales"),
+        customer=Party(name="NOVE SOLIDA LTD", eik="11578879"),
+        lines=[
+            Line(
+                "Meta Advertising Spend\nAccess to Meta credit line", Decimal(1), Decimal("120000")
+            ),
+            Line("Service Fee (2%)\nCredit line intermediation fee", Decimal(1), Decimal("2400")),
+        ],
+        currency="EUR",
+        vat_rate=Decimal(0),
+        bank=BankDetails(iban="BG58PATC40022337563660", bic="PATCGB2L", bank_name="Paynetics"),
+        notes="Payment due within 10 days of invoice date.",
+    )
+    html = render_invoice_html(inv, "trade", TemplateOptions(font="Arial"))
+    assert "Service Fee %:" in html and "2.0%" in html
+    assert "Payment Terms (days):" in html and ">10<" in html
+    assert "TOTAL DUE:" in html and "EUR 122,400.00" in html
+    assert "INV-2026-007 / NOVE SOLIDA LTD" in html
