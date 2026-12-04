@@ -517,6 +517,11 @@ async def _approve(
             raise InvoiceError(
                 "You already gave the first approval. A different approver must give the second."
             )
+    # The company has issued nothing here yet but has imported invoices in another series
+    # (e.g. INV-2026-006): continue that series instead of starting the default one.
+    from app.invoices import numbering
+
+    await numbering.auto_adopt(session, b.issuer, f"tg:{approver_tg}")
     if "{year}" in (b.issuer.invoice_prefix or ""):
         year = date.today().year
         if b.issuer.invoice_number_year != year:  # a new year: the yearly series starts at 1

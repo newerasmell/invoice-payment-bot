@@ -470,7 +470,10 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   changes (in `service._approve`). Imports take over the series of the latest imported
   invoice automatically while the company has no invoices of its own (`auto_adopt`);
   otherwise the company page, Home and the Telegram draft show "Continue <next>"
-  (`numbering.suggestion` / `apply`, audited).
+  (`numbering.suggestion` / `apply`, audited). `service._approve` also runs `auto_adopt`, so
+  after the company's own off-series invoices are deleted the next approval continues the
+  imported series; the Telegram draft with the warning has a "🔢 Continue …" button (`Inv`
+  action `nb`, approvers).
 - `companies.counterparty_for_company` reuses an unlinked client with the company's EIK or
   legal name (e.g. created by imports) and links it; an empty linked duplicate is merged into
   it. The parser no longer gets company-linked clients as separate clients. Imports whose

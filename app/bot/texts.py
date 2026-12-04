@@ -776,5 +776,9 @@ def learned_header(number: str) -> str:
 def numbering_warning(code: str, latest: str, would_be: str, should_be: str) -> str:
     return (
         f"Numbering: {code}'s latest invoice is {latest}, but this one would get {would_be}. "
-        f"To continue with {should_be}: admin panel → Companies → {code} → Continue."
+        f"Press “Continue {should_be}” below before approving."
     )
+
+
+def btn_continue_numbering(example: str) -> str:
+    return f"🔢 Continue {example}"

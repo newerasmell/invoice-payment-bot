@@ -68,7 +68,7 @@ MAX_FILE_MB = 10
 
 
 class Inv(CallbackData, prefix="iv"):
-    action: str  # ap | ed | rj | sd | ns | nt (pick a note preset)
+    action: str  # ap | ed | rj | sd | ns | nt (note preset) | nb (continue numbering)
     id: int
 
 
@@ -209,6 +209,16 @@ async def send_draft_preview(
                 )
             )
         caption = texts.draft_caption(b.invoice, b.issuer, b.client, warnings)
+        kb = draft_kb(inv_id)
+        if sug is not None:
+            kb.inline_keyboard.append(
+                [
+                    InlineKeyboardButton(
+                        text=texts.btn_continue_numbering(sug.example),
+                        callback_data=Inv(action="nb", id=inv_id).pack(),
+                    )
+                ]
+            )
         if header:
             caption = f"{header}\n{caption}"[:1000]
         try:
@@ -218,14 +228,14 @@ async def send_draft_preview(
             await bot.send_message(
                 chat_id,
                 caption + "\n" + texts.PDF_UNAVAILABLE.format(error=escape(str(e))),
-                reply_markup=draft_kb(inv_id),
+                reply_markup=kb,
             )
             return
     await bot.send_document(
         chat_id,
         BufferedInputFile(pdf, filename=svc.pdf_filename(b.invoice)),
         caption=caption,
-        reply_markup=draft_kb(inv_id),
+        reply_markup=kb,
     )
 
 
@@ -884,6 +894,23 @@ async def on_invoice_action(
             await state.set_state(Flow.editing)
             await state.set_data({"invoice_id": inv_id})
             await cb.message.reply(texts.EDIT_PROMPT)
+            return
+
+        if action == "nb":
+            from app.invoices import numbering
+
+            if allowed_user.role != UserRole.APPROVER:
+                await cb.answer(texts.ONLY_APPROVERS, show_alert=True)
+                return
+            sug = await numbering.suggestion(s, b.issuer)
+            if sug is None:
+                await cb.answer("Numbering is already up to date")
+            else:
+                numbering.apply(b.issuer, sug, actor, s)
+                await s.commit()
+                await cb.answer(f"Next invoice: {sug.example}")
+            await cb.message.edit_reply_markup(reply_markup=None)
+            await send_draft_preview(bot, cb.message.chat.id, db, inv_id)
             return
 
         if action == "nt":

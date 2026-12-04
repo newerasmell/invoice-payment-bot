@@ -281,3 +281,58 @@ def test_trade_layout_looks_like_the_original_invoices() -> None:
     assert "Payment Terms (days):" in html and ">10<" in html
     assert "TOTAL DUE:" in html and "EUR 122,400.00" in html
     assert "INV-2026-007 / NOVE SOLIDA LTD" in html
+
+
+async def test_after_deleting_the_wrong_number_approval_continues_the_series(
+    db, settings, tmp_path
+) -> None:  # noqa: ANN001
+    from app.invoices.cleanup import delete_invoice
+
+    async with db.session() as s:
+        c = Counterparty(name="Client Ltd", **CLIENT_DETAILS)
+        s.add(c)
+        await s.commit()
+        cid = c.id
+    wrong = await _approve_new(db, settings, cid)  # issued before the real ones were imported
+    assert wrong == "0000000001"
+    await _import(db, settings, tmp_path, f"INV-{YEAR}-006", date.today().isoformat())
+    async with db.session() as s:
+        inv = await s.scalar(select(Invoice).where(Invoice.number == wrong))
+        await delete_invoice(s, inv, "admin:t")
+        await s.commit()
+    # Nothing of our own is left: approving continues the imported series by itself.
+    assert await _approve_new(db, settings, cid) == f"INV-{YEAR}-007"
+
+
+async def test_continue_numbering_button_on_the_draft(
+    harness: BotHarness, db, settings, tmp_path
+) -> None:  # noqa: ANN001
+    async with db.session() as s:
+        c = Counterparty(name="Client Ltd", **CLIENT_DETAILS)
+        s.add(c)
+        await s.commit()
+        cid = c.id
+    assert await _approve_new(db, settings, cid) == "0000000001"
+    await _import(db, settings, tmp_path, f"INV-{YEAR}-006", date.today().isoformat())
+    harness.parser.queue.append(
+        InvoiceDraft.model_validate(
+            {
+                "intent": "invoice",
+                "issuer_code": "X",
+                "client_id": cid,
+                "lines": [{"description": "Work", "quantity": "1", "unit_price": "100"}],
+            }
+        )
+    )
+    calls = await harness.send_raw("Invoice from X to Client Ltd 100")
+    [preview] = [c for c in calls if isinstance(c, SendDocument)]
+    assert f"INV-{YEAR}-006" in preview.caption
+    data = [b.callback_data for row in preview.reply_markup.inline_keyboard for b in row]
+    inv_id = int(data[0].rsplit(":", 1)[1])
+    assert Inv(action="nb", id=inv_id).pack() in data
+    calls = await harness.click(Inv(action="nb", id=inv_id).pack())
+    [again] = [c for c in calls if isinstance(c, SendDocument)]
+    assert "Numbering:" not in (again.caption or "")
+    calls = await harness.click(Inv(action="ap", id=inv_id).pack())
+    [final] = [c for c in calls if isinstance(c, SendDocument)]
+    assert final.document.filename == f"invoice-INV-{YEAR}-007.pdf"
