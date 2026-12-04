@@ -74,6 +74,17 @@ GLOBAL: tuple[Spec, ...] = (
 _SETTINGS_FIELD = {s.key: s.key for s in GLOBAL}
 
 PAYNETICS = (("access_token", "Access token", "secret"), ("secret_key", "Secret key", "secret"))
+SMTP = (
+    ("host", "SMTP server", "text"),
+    ("port", "Port", "text"),
+    ("security", "Security", "text"),
+    ("user", "Login", "text"),
+    ("password", "Password / app password", "secret"),
+    ("from", "From address", "text"),
+    ("bcc", "Copy to (BCC)", "text"),
+)
+EMAIL_TEXT = (("subject", "Subject"), ("body", "Message"))
+
 IMAP = (
     ("host", "IMAP server", "text"),
     ("user", "Mailbox (login)", "text"),

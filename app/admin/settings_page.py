@@ -33,6 +33,7 @@ async def _context(request: Request, session: DB) -> dict[str, Any]:
                 "paynetics": code in creds,
                 "paynetics_saved": f"paynetics.{code}.access_token" in values,
                 "imap": boxes.get(code),
+                "smtp": settings.smtp_for(code),
                 "imap_values": {
                     k: values.get(f"imap.{code}.{k}", "")
                     for k, _, kind in store.IMAP
@@ -47,6 +48,7 @@ async def _context(request: Request, session: DB) -> dict[str, Any]:
         "bot_username": runtime.bot_username,
         "bot_error": runtime.bot_error,
         "imap_fields": store.IMAP,
+        "settings_dry_run": settings.dry_run,
     }
 
 

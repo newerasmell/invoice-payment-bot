@@ -55,9 +55,10 @@ async def deliver(
     bot: Bot | None,
     b: InvoiceBundle,
     *,
-    actor_tg: int,
+    actor_tg: int | None = None,
     operator_chat_id: int | None,
     resend: bool = False,
+    actor: str | None = None,
 ) -> list[DeliveryResult]:
     inv = b.invoice
     if inv.status == InvoiceStatus.SENT and not resend:
@@ -78,7 +79,7 @@ async def deliver(
             results.append(await _email(settings, b, pdf, link))
         elif ch == DeliveryChannel.TELEGRAM.value:
             results.append(await _telegram(settings, bot, b, pdf, link, operator_chat_id))
-    actor = f"tg:{actor_tg}"
+    actor = actor or f"tg:{actor_tg}"
     for r in results:
         session.add(
             InvoiceDelivery(
@@ -109,24 +110,37 @@ async def deliver(
 async def _email(
     settings: Settings, b: InvoiceBundle, pdf: bytes, link: str | None
 ) -> DeliveryResult:
+    from app.settings_store import env_code
+
     to = b.client.email
     if not to:
         return DeliveryResult("email", "-", "skipped", "client has no email")
+    if settings.dry_run and not settings.dry_run_email:
+        log.info("[DRY RUN] email for invoice %s to %s logged only", b.invoice.number, to)
+        return DeliveryResult("email", to, "dry_run", "logged only (test address not set)")
+    account = settings.smtp_for(env_code(b.issuer.code))
+    if account is None:
+        return DeliveryResult(
+            "email",
+            to,
+            "skipped",
+            f"email is not set up for {b.issuer.code} (admin panel → Settings → Email)",
+        )
     if settings.dry_run:
-        if not settings.dry_run_email:
-            log.info("[DRY RUN] email for invoice %s to %s logged only", b.invoice.number, to)
-            return DeliveryResult("email", to, "dry_run", "logged only (DRY_RUN_EMAIL not set)")
         target, detail = settings.dry_run_email, f"redirected from {to}"
     else:
         target, detail = to, ""
     try:
         await send_email(
-            settings,
-            sender=b.issuer.email_from,
+            account,
+            sender_name=b.issuer.legal_name or b.issuer.name,
             to=target,
             subject=("[DRY RUN] " if settings.dry_run else "")
-            + messages.subject(b.invoice, b.issuer),
-            body=messages.body(b.invoice, b.issuer, b.client, link),
+            + messages.subject(b.invoice, b.issuer, settings),
+            text=messages.body(b.invoice, b.issuer, b.client, link, settings),
+            html=messages.html(b.invoice, b.issuer, b.client, link, settings),
+            reply_to=b.issuer.email_from,
+            bcc=None if settings.dry_run else account.bcc,
             attachment=pdf,
             filename=pdf_filename(b.invoice),
         )
@@ -134,7 +148,7 @@ async def _email(
         return DeliveryResult("email", target, "skipped", str(e))
     except Exception as e:  # SMTP errors are reported, not raised
         log.exception("email delivery failed")
-        return DeliveryResult("email", target, "failed", str(e)[:300])
+        return DeliveryResult("email", target, "failed", f"{type(e).__name__}: {e}"[:300])
     return DeliveryResult("email", target, "dry_run" if settings.dry_run else "sent", detail)
 
 

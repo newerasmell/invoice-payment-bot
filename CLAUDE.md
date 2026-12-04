@@ -491,6 +491,19 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   "number / client", the note as an italic footer). The fee box comes from the `fee_info`
   filter (`learning.detect_fee`). Font option "Arial" uses Arimo (Google Fonts, metric-equal).
 
+## 10b22. Sending invoices by email (2026-12-04)
+- Each company sends from its own SMTP account: browser (`smtp.<CODE>.*` in app_settings,
+  password encrypted; Admin → Settings → Email → `/admin/email/<company_id>`, owners), env
+  `SMTP_<CODE>_HOST/_PORT/_USER/_PASSWORD/_FROM/_SECURITY/_BCC`, or derived from the company's
+  IMAP login for known providers (`config.KNOWN_SMTP`); the old global `SMTP_HOST` is the last
+  fallback (`Settings.smtp_for`). Security ssl (465) / starttls (587) by port.
+- From = account `from` or login (name = company legal name); Reply-To = company `email_from`;
+  BCC to the account's copy address (not on dry runs). HTML + plain text + PDF
+  (`delivery/messages.py`); subject/message per company (`email.<CODE>.subject/body`) with
+  placeholders. Test email from the setup page. Dry run without a test address only logs.
+- Invoice page: Send to client / Send again (`/admin/invoices/<id>/send`, audited as the admin)
+  and the delivery log; Telegram Send works as before.
+
 ## 10c. Deployment and migrations
 - Production is a single Render web service from `render.yaml` (Blueprint), SQLite on a
   persistent disk at `/var/data`, no staging. Every push to `main` deploys to production.

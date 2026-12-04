@@ -50,6 +50,23 @@
   </table>
 </div>
 
+<div class="panel flush" id="email">
+  <div class="panel-head" style="padding-bottom:4px"><h2>Sending invoices by email</h2><span class="small muted">{{ "dry run: emails go to the test address" if settings_dry_run else "live: emails go to clients" }}</span></div>
+  <p class="small muted" style="margin:0;padding:0 18px 10px">Each company sends from its own mailbox. When a company's supplier-invoice mailbox (below) is Gmail, Microsoft 365, Hostinger or Zoho, it is used for sending too unless you set another one.</p>
+  <table class="list stack-sm">
+    <thead><tr><th>Company</th><th>Sends from</th><th class="r"></th></tr></thead>
+    <tbody>
+    {% for c in companies %}
+    <tr data-href="/admin/email/{{ c.company.id }}">
+      <td><span class="code">{{ c.company.code }}</span>{{ c.company.legal_name or c.company.name }}</td>
+      <td data-label="Sends from">{% if c.smtp %}<span class="badge ok">{{ c.smtp.from_address }}</span> <span class="small muted">{{ {"here": "set here", "mailbox": "IMAP login", "server": "server", "global": "server-wide"}[c.smtp.source] }}</span>{% else %}<span class="badge warn">not set up</span>{% endif %}</td>
+      <td class="r"><a class="btn secondary small" href="/admin/email/{{ c.company.id }}">{{ "Edit" if c.smtp else "Set up" }}</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
 <div class="panel" id="imap">
   <h2>Supplier invoices by email (IMAP, read-only)</h2>
   <p class="small muted" style="margin-top:0">Per company: the mailbox where suppliers send invoices. Gmail: turn on IMAP and use an app password (Google account → Security → App passwords). Nothing in the mailbox is changed or marked as read.</p>

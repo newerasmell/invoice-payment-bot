@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -8,6 +9,13 @@ from app.db.models import Company, Counterparty, InvoiceDelivery, InvoiceStatus
 from app.delivery import service as dsvc
 from app.invoices import service as svc
 from tests.conftest import CLIENT_DETAILS, FakeTelegramSession
+
+SMTP = {
+    "smtp_host": "smtp.example.com",
+    "smtp_port": 465,
+    "smtp_username": "billing@ours.example",
+    "smtp_password": SecretStr("app-pass"),
+}
 
 
 async def _approved(db, settings, **client_kw):  # noqa: ANN001, ANN003, ANN202
@@ -54,25 +62,26 @@ async def test_dry_run_email_logged_only(db, settings) -> None:
 async def test_dry_run_email_redirected(db, settings, monkeypatch) -> None:
     sent = []
 
-    async def fake_send(_settings, **kw):  # noqa: ANN001, ANN003, ANN202
+    async def fake_send(_account, **kw):  # noqa: ANN001, ANN003, ANN202
         sent.append(kw)
 
     monkeypatch.setattr(dsvc, "send_email", fake_send)
-    s2 = settings.model_copy(update={"dry_run_email": "me@ours.example"})
+    s2 = settings.model_copy(update={"dry_run_email": "me@ours.example", **SMTP})
     inv_id = await _approved(db, s2, email="ap@client.example")
     [r] = await _deliver(db, s2, inv_id)
     assert r.status == "dry_run" and r.recipient == "me@ours.example"
     assert sent[0]["to"] == "me@ours.example" and sent[0]["subject"].startswith("[DRY RUN]")
     assert sent[0]["attachment"].startswith(b"%PDF")
-    assert "Dear Ana," in sent[0]["body"] and "https://bot.example.com/i/" in sent[0]["body"]
-    assert "IBAN: BG86PAYN96611000000001" in sent[0]["body"]
+    assert "Dear Ana," in sent[0]["text"] and "https://bot.example.com/i/" in sent[0]["text"]
+    assert "IBAN: BG86PAYN96611000000001" in sent[0]["text"]
+    assert "View invoice" in sent[0]["html"] and sent[0]["bcc"] is None  # no BCC on dry runs
 
 
 async def test_live_email_without_smtp_is_skipped(db, settings) -> None:
     live = settings.model_copy(update={"dry_run": False})
     inv_id = await _approved(db, live, email="ap@client.example")
     [r] = await _deliver(db, live, inv_id)
-    assert r.status == "skipped" and "SMTP" in r.detail
+    assert r.status == "skipped" and "not set up for X" in r.detail
     async with db.session() as s:
         assert (await svc.load_bundle(s, inv_id)).invoice.status == InvoiceStatus.APPROVED
 

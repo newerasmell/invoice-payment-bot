@@ -1,47 +1,87 @@
+"""Sending email over a company's SMTP account (SSL on 465, STARTTLS on 587)."""
+
 import asyncio
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid
 
-from app.config import Settings
+from app.config import SmtpAccount
 
 
 class EmailNotConfigured(RuntimeError):
     pass
 
 
-def _send(settings: Settings, msg: EmailMessage) -> None:
-    assert settings.smtp_host
+def _send(account: SmtpAccount, msg: EmailMessage, recipients: list[str]) -> None:
     ctx = ssl.create_default_context()
-    if settings.smtp_port == 465:
-        server: smtplib.SMTP = smtplib.SMTP_SSL(settings.smtp_host, 465, context=ctx, timeout=30)
+    if account.security == "ssl":
+        server: smtplib.SMTP = smtplib.SMTP_SSL(account.host, account.port, context=ctx, timeout=30)
     else:
-        server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30)
+        server = smtplib.SMTP(account.host, account.port, timeout=30)
     with server:
-        if settings.smtp_port != 465 and settings.smtp_starttls:
+        if account.security == "starttls":
             server.starttls(context=ctx)
-        if settings.smtp_username and settings.smtp_password:
-            server.login(settings.smtp_username, settings.smtp_password.get_secret_value())
-        server.send_message(msg)
+        server.login(account.user, account.password)
+        server.send_message(msg, to_addrs=recipients)
+
+
+def build_message(
+    account: SmtpAccount,
+    *,
+    sender_name: str,
+    to: str,
+    subject: str,
+    text: str,
+    html: str | None = None,
+    reply_to: str | None = None,
+    attachment: bytes | None = None,
+    filename: str | None = None,
+) -> EmailMessage:
+    from_addr = account.from_address
+    msg = EmailMessage()
+    msg["From"] = formataddr((sender_name, from_addr))
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=from_addr.rsplit("@", 1)[-1])
+    if reply_to and reply_to.lower() != from_addr.lower():
+        msg["Reply-To"] = reply_to
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
+    if attachment is not None:
+        msg.add_attachment(
+            attachment, maintype="application", subtype="pdf", filename=filename or "invoice.pdf"
+        )
+    return msg
 
 
 async def send_email(
-    settings: Settings,
+    account: SmtpAccount | None,
     *,
-    sender: str | None,
+    sender_name: str,
     to: str,
     subject: str,
-    body: str,
-    attachment: bytes,
-    filename: str,
+    text: str,
+    html: str | None = None,
+    reply_to: str | None = None,
+    bcc: str | None = None,
+    attachment: bytes | None = None,
+    filename: str | None = None,
 ) -> None:
-    if not settings.smtp_host:
-        raise EmailNotConfigured("SMTP is not configured")
-    from_addr = sender or settings.smtp_from
-    if not from_addr:
-        raise EmailNotConfigured("no sender address (company email or SMTP_FROM)")
-    msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = from_addr, to, subject
-    msg.set_content(body)
-    msg.add_attachment(attachment, maintype="application", subtype="pdf", filename=filename)
-    await asyncio.to_thread(_send, settings, msg)
+    if account is None:
+        raise EmailNotConfigured("email sending is not set up for this company")
+    msg = build_message(
+        account,
+        sender_name=sender_name,
+        to=to,
+        subject=subject,
+        text=text,
+        html=html,
+        reply_to=reply_to,
+        attachment=attachment,
+        filename=filename,
+    )
+    recipients = [to] + ([bcc] if bcc and bcc.lower() != to.lower() else [])
+    await asyncio.to_thread(_send, account, msg, recipients)

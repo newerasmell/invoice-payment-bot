@@ -13,6 +13,42 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _PAYNETICS_KEY = re.compile(r"^PAYNETICS_([A-Z0-9_]+)_ACCESS_TOKEN$")
 _IMAP_HOST = re.compile(r"^IMAP_([A-Z0-9_]+)_HOST$")
+_SMTP_HOST = re.compile(r"^SMTP_([A-Z0-9_]+)_HOST$")
+
+# Mail providers whose sending server follows from the IMAP server (same login).
+KNOWN_SMTP: dict[str, tuple[str, int]] = {
+    "imap.gmail.com": ("smtp.gmail.com", 465),
+    "imap.hostinger.com": ("smtp.hostinger.com", 465),
+    "outlook.office365.com": ("smtp.office365.com", 587),
+    "imap-mail.outlook.com": ("smtp-mail.outlook.com", 587),
+    "imap.zoho.eu": ("smtp.zoho.eu", 465),
+    "imap.zoho.com": ("smtp.zoho.com", 465),
+    "imap.mail.yahoo.com": ("smtp.mail.yahoo.com", 465),
+    "imap.mail.me.com": ("smtp.mail.me.com", 587),
+}
+
+
+@dataclass(frozen=True)
+class SmtpAccount:
+    host: str
+    port: int
+    user: str
+    password: str = field(repr=False)
+    security: str = "ssl"  # ssl (465) | starttls (587) | none
+    sender: str | None = None  # From address; default: the login
+    bcc: str | None = None  # a copy of every invoice email, e.g. the company's own address
+    source: str = "here"  # here | server | mailbox | global
+
+    @property
+    def from_address(self) -> str:
+        return self.sender or self.user
+
+
+def security_for(port: int, raw: str | None = None) -> str:
+    raw = (raw or "").strip().lower()
+    if raw in ("ssl", "starttls", "none"):
+        return raw
+    return "ssl" if port == 465 else "starttls"
 
 
 @dataclass(frozen=True)
@@ -175,6 +211,68 @@ class Settings(BaseSettings):
                 folder=(env.get(f"IMAP_{code}_FOLDER") or "INBOX").strip(),
             )
         return out
+
+    def ui_value(self, key: str) -> str | None:
+        """A value saved in the browser under a dotted key (e.g. email.TPL.subject)."""
+        return self._ui.get(key) or None
+
+    def smtp_accounts(self) -> dict[str, SmtpAccount]:
+        """{COMPANY_CODE: account} for sending invoices. From the browser (smtp.<CODE>.*), the
+        environment (SMTP_<CODE>_HOST / _PORT / _USER / _PASSWORD / _FROM / _SECURITY / _BCC),
+        or, for well-known providers, the company's IMAP mailbox login."""
+        env = self._env()
+        here: set[str] = set()
+        for key, value in self._ui.items():  # smtp.<CODE>.<field> -> SMTP_<CODE>_<FIELD>
+            if key.startswith("smtp."):
+                _, code, field_name = key.split(".", 2)
+                env[f"SMTP_{code}_{field_name.upper()}"] = value
+                here.add(code)
+        out: dict[str, SmtpAccount] = {}
+        for key, host in env.items():
+            m = _SMTP_HOST.match(key)
+            if not m or not host:
+                continue
+            code = m[1]
+            user, password = env.get(f"SMTP_{code}_USER"), env.get(f"SMTP_{code}_PASSWORD")
+            if not user or not password:
+                continue
+            raw_port = (env.get(f"SMTP_{code}_PORT") or "").strip()
+            port = int(raw_port) if raw_port.isdigit() else 465
+            out[code] = SmtpAccount(
+                host=host.strip(),
+                port=port,
+                user=user.strip(),
+                password=password,
+                security=security_for(port, env.get(f"SMTP_{code}_SECURITY")),
+                sender=(env.get(f"SMTP_{code}_FROM") or "").strip() or None,
+                bcc=(env.get(f"SMTP_{code}_BCC") or "").strip() or None,
+                source="here" if code in here else "server",
+            )
+        for code, box in self.imap_mailboxes().items():
+            if code in out or box.host.lower() not in KNOWN_SMTP:
+                continue
+            host, port = KNOWN_SMTP[box.host.lower()]
+            out[code] = SmtpAccount(
+                host, port, box.user, box.password, security_for(port), source="mailbox"
+            )
+        return out
+
+    def smtp_for(self, code: str) -> SmtpAccount | None:
+        """The company's sending account, else the server-wide SMTP_HOST one."""
+        account = self.smtp_accounts().get(code)
+        if account is not None:
+            return account
+        if self.smtp_host and self.smtp_username and self.smtp_password:
+            return SmtpAccount(
+                self.smtp_host,
+                self.smtp_port,
+                self.smtp_username,
+                self.smtp_password.get_secret_value(),
+                "ssl" if self.smtp_port == 465 else ("starttls" if self.smtp_starttls else "none"),
+                sender=self.smtp_from,
+                source="global",
+            )
+        return None
 
     def _env(self) -> dict[str, str]:
         env: dict[str, str] = {}

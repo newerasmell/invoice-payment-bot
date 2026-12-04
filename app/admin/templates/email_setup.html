@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, post_button %}
+{% block title %}Email · {{ company.code }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/settings#email">Settings</a> / Email /</div>
+<div class="page-head"><div>
+  <h1><span class="code">{{ company.code }}</span>{{ company.legal_name or company.name }}: sending invoices by email</h1>
+  <p class="sub">The mailbox the invoices go out from, and what the client reads. While <b>dry run</b> is on (Settings → General), every invoice email goes to the test address instead of the client.</p>
+</div></div>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+<div class="split">
+  <div>
+    <form method="post" class="panel" id="account">
+      {{ csrf_input(csrf) }}<input type="hidden" name="what" value="account">
+      <div class="panel-head"><h2>Mailbox</h2>
+        {% if account %}<span class="badge ok">{{ account.from_address }}{% if account.source == "mailbox" %} · from the IMAP login{% elif account.source == "global" %} · server-wide{% elif account.source == "server" %} · server{% endif %}</span>{% else %}<span class="badge warn">not set up</span>{% endif %}</div>
+      {% if account and account.source == "mailbox" and not saved.host %}<p class="small muted" style="margin-top:-6px">Using the login of this company's supplier-invoice mailbox ({{ account.host }}). Fill in below only to send from another address.</p>{% endif %}
+      <div class="field" style="margin-bottom:12px"><label for="f-provider">Provider</label>
+        <select id="f-provider"><option value="">Choose to fill in the server…</option>{% for key, (label, host, port) in providers.items() %}<option value="{{ key }}" data-host="{{ host }}" data-port="{{ port }}">{{ label }}</option>{% endfor %}<option value="">Other</option></select>
+        <div class="hint">Gmail / Google Workspace: turn on 2-step verification and create an <b>app password</b> (Google account → Security → App passwords). Microsoft 365: SMTP AUTH must be allowed for the mailbox.</div></div>
+      <div class="form-grid">
+        <div class="field"><label for="f-host">SMTP server</label><input id="f-host" type="text" name="host" value="{{ saved.host }}" placeholder="{{ account.host if account else 'smtp.gmail.com' }}"></div>
+        <div class="field"><label for="f-port">Port</label><input id="f-port" type="text" name="port" value="{{ saved.port }}" placeholder="{{ account.port if account else '465' }}" inputmode="numeric"></div>
+        <div class="field"><label for="f-user">Login</label><input id="f-user" type="text" name="user" value="{{ saved.user }}" placeholder="{{ account.user if account else 'invoices@company.com' }}" autocomplete="off"></div>
+        <div class="field"><label for="f-password">Password / app password</label><input id="f-password" type="password" name="password" autocomplete="new-password" placeholder="{{ 'saved · leave empty to keep it' if password_saved else '' }}"></div>
+        <div class="field"><label for="f-from">From address</label><input id="f-from" type="email" name="from" value="{{ saved['from'] }}" placeholder="the login"><div class="hint">Must be the login or an alias the mailbox may send as.</div></div>
+        <div class="field"><label for="f-bcc">Copy every invoice to (BCC)</label><input id="f-bcc" type="email" name="bcc" value="{{ saved.bcc }}" placeholder="e.g. accounting@company.com"><div class="hint">SMTP doesn't fill the Sent folder; a copy keeps a record.</div></div>
+        <div class="field"><label for="f-sec">Security</label><select id="f-sec" name="security">
+          {% for v, l in (("", "Automatic (by port)"), ("ssl", "SSL/TLS (465)"), ("starttls", "STARTTLS (587)")) %}<option value="{{ v }}" {{ 'selected' if saved.security == v }}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Replies go to</label><input type="text" value="{{ company.email_from or '—' }}" disabled><div class="hint">The company's “Invoice sender email” (Companies).</div></div>
+      </div>
+      <div class="actions" style="margin-top:16px"><button class="btn" type="submit">Save mailbox</button></div>
+    </form>
+    {% if saved.host %}<div class="panel danger-zone"><div class="row"><span class="spacer small">Remove this mailbox (the company then sends from {{ "its IMAP login" if account and account.source != "here" else "nothing" }}).</span>{{ post_button("/admin/email/%d?what=remove" % company.id, "Remove", csrf, "btn danger small", "Remove the email account of this company?") }}</div></div>{% endif %}
+
+    <form method="post" class="panel" id="texts">
+      {{ csrf_input(csrf) }}<input type="hidden" name="what" value="texts">
+      <h2>Message to the client</h2>
+      <div class="field"><label for="f-subject">Subject</label><input id="f-subject" type="text" name="subject" value="{{ subject_tpl }}"></div>
+      <div class="field" style="margin-top:12px"><label for="f-body">Message</label><textarea id="f-body" name="body" style="min-height:190px">{{ body_tpl }}</textarea>
+        <div class="hint">Placeholders: {% for k, v in placeholders.items() %}<code title="{{ v }}">{{ k }}</code> {% endfor %}. The amounts, payment details, a “View invoice” button and the PDF are added below the message.</div></div>
+      <div class="actions" style="margin-top:14px"><button class="btn" type="submit">Save message</button></div>
+    </form>
+  </div>
+
+  <div>
+    <form method="post" action="/admin/email/{{ company.id }}/test" class="panel">
+      {{ csrf_input(csrf) }}
+      <h2>Send a test</h2>
+      <p class="small muted" style="margin-top:-6px">Sends the message below (without a PDF) to you, from the mailbox above.</p>
+      <div class="field"><label for="f-to">To</label><input id="f-to" type="email" name="to" value="{{ me.email if me else '' }}" required></div>
+      <div class="actions" style="margin-top:12px"><button class="btn secondary" type="submit" {{ 'disabled' if not account }}>Send test email</button></div>
+    </form>
+    <div class="panel flush">
+      <div class="panel-head" style="padding-bottom:10px"><h2>Preview</h2><span class="small muted">to {{ preview_client }}</span></div>
+      <div style="padding:0 18px 10px" class="small"><b>Subject:</b> {{ preview_subject }}</div>
+      <iframe title="Email preview" sandbox srcdoc="{{ preview_html }}" style="display:block;width:100%;height:560px;border:0;border-top:1px solid var(--line)"></iframe>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById("f-provider").addEventListener("change", e => {
+  const o = e.target.selectedOptions[0]; if (!o || !o.dataset.host) return;
+  document.getElementById("f-host").value = o.dataset.host;
+  document.getElementById("f-port").value = o.dataset.port;
+  document.getElementById("f-sec").value = "";
+});
+</script>
+{% endblock %}

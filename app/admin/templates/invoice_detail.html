@@ -16,8 +16,12 @@
     {% if draft %}
       <a class="btn secondary" href="/admin/invoices/{{ inv.id }}/edit">Edit</a>
       {{ post_button("/admin/invoices/%d/request-approval" % inv.id, "Send to Telegram for approval", csrf, "btn") }}
-    {% elif link %}
-      <button type="button" class="btn secondary copy-link" data-url="{{ link }}">Copy client link</button>
+    {% else %}
+      {% if link %}<button type="button" class="btn secondary copy-link" data-url="{{ link }}">Copy client link</button>{% endif %}
+      {% if inv.status.value in ("APPROVED", "SENT", "PAID") %}
+      {{ post_button("/admin/invoices/%d/send" % inv.id, ("Send to client" if inv.status.value == "APPROVED" else "Send again"), csrf, "btn",
+           ("DRY RUN: it goes to " ~ (dry_run_email or "the log only") ~ ", not to the client. Continue?") if dry_run else ("Send " ~ (inv.number) ~ " to " ~ (b.client.email or b.client.name) ~ " now?")) }}
+      {% endif %}
     {% endif %}
   </div>
 </div>
@@ -43,6 +47,18 @@
         <tr><th>Due</th><td>{{ inv.due_date.strftime("%d.%m.%Y") if inv.due_date else "–" }}</td></tr>
       </table>
     </div>
+    {% if not draft %}
+    <div class="panel">
+      <h2>Delivery</h2>
+      <p class="small muted" style="margin-top:-6px">{% if channels %}To {{ b.client.name }} by {{ channels | join(" and ") }}{% if "email" in channels %}: {{ b.client.email or "no email on the client" }}{% endif %}.{% else %}{{ b.client.name }} has no email or Telegram chat; <a href="/admin/clients/{{ b.client.id }}">add one</a>.{% endif %}
+        {% if "email" in channels and not email_ready %}<br><span style="color:var(--warn)">Email isn't set up for {{ b.issuer.code }}: <a href="/admin/email/{{ b.issuer.id }}">set it up</a>.</span>{% endif %}
+        {% if dry_run %}<br><span class="badge warn">dry run</span> emails go to {{ dry_run_email or "the log only" }}.{% endif %}</p>
+      {% if deliveries %}
+      <ul class="feed">{% for d in deliveries %}<li><span class="when">{{ d.created_at.strftime("%d.%m %H:%M") }}</span><span class="what">{{ d.channel }} → {{ d.recipient }}{% if d.detail %}<div class="small muted">{{ d.detail }}</div>{% endif %}</span>
+        <span class="badge {{ {'sent': 'ok', 'dry_run': 'warn', 'failed': 'err'}.get(d.status, 'grey') }}">{{ d.status | replace('_', ' ') }}</span></li>{% endfor %}</ul>
+      {% else %}<div class="small muted">Not sent yet.</div>{% endif %}
+    </div>
+    {% endif %}
     {% if payments %}
     <div class="panel">
       <h2>Payments</h2>

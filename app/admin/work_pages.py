@@ -247,9 +247,25 @@ async def invoice_detail(request: Request, invoice_id: int, session: DB) -> Resp
         .all()
     )
     settings = request.app.state.settings
+    from app.db.models import InvoiceDelivery
+    from app.delivery.service import client_channels
+    from app.settings_store import env_code
+
+    deliveries = (
+        await session.scalars(
+            select(InvoiceDelivery)
+            .where(InvoiceDelivery.invoice_id == invoice_id)
+            .order_by(InvoiceDelivery.id.desc())
+        )
+    ).all()
     return render(
         request,
         "invoice_detail.html",
+        deliveries=deliveries,
+        channels=client_channels(b),
+        email_ready=settings.smtp_for(env_code(b.issuer.code)) is not None,
+        dry_run=settings.dry_run,
+        dry_run_email=settings.dry_run_email,
         b=b,
         inv=b.invoice,
         payments=payments,
@@ -348,6 +364,36 @@ async def invoice_request_approval(request: Request, invoice_id: int, session: D
         f"Sent to {sent} approver(s) in Telegram."
         if sent
         else "No approver of this company could be reached in Telegram (Team)."
+    )
+    return redirect(f"/admin/invoices/{invoice_id}", msg, request)
+
+
+@router.post("/invoices/{invoice_id:int}/send")
+async def invoice_send(request: Request, invoice_id: int, session: DB) -> Response:
+    """Send an approved invoice to the client (a person clicks; dry run is respected)."""
+    from app.delivery.service import deliver
+
+    await posted(request)
+    b = await _bundle(session, invoice_id)
+    resend = b.invoice.status != InvoiceStatus.APPROVED
+    try:
+        results = await deliver(
+            session,
+            request.app.state.settings,
+            request.app.state.runtime.bot,
+            b,
+            operator_chat_id=None,
+            resend=resend,
+            actor=actor(),
+        )
+    except svc.InvoiceError as e:
+        return redirect(f"/admin/invoices/{invoice_id}", str(e), request)
+    await session.commit()
+    words = {"sent": "sent", "dry_run": "dry run", "failed": "FAILED", "skipped": "skipped"}
+    msg = "; ".join(
+        f"{r.channel} {words.get(r.status, r.status)} → {r.recipient}"
+        + (f" ({r.detail})" if r.detail else "")
+        for r in results
     )
     return redirect(f"/admin/invoices/{invoice_id}", msg, request)
 
