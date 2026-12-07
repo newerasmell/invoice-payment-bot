@@ -197,6 +197,77 @@ def split_pro_rata(amount: Decimal, weights: list[Decimal]) -> list[Decimal]:
     return parts
 
 
+def _cent_steps(diff: int, steps: list[int], limit: int = 2000) -> list[int] | None:
+    """Fewest +/- unit-price cent changes (each worth `steps[i]` cents) adding up to `diff`."""
+    if diff == 0:
+        return [0] * len(steps)
+    seen: dict[int, list[int]] = {0: [0] * len(steps)}
+    frontier = [0]
+    while frontier:
+        nxt = []
+        for value in frontier:
+            for i, q in enumerate(steps):
+                for sign in (1, -1):
+                    v = value + sign * q
+                    if v in seen or abs(v) > limit:
+                        continue
+                    ks = list(seen[value])
+                    ks[i] += sign
+                    if v == diff:
+                        return ks
+                    seen[v] = ks
+                    nxt.append(v)
+        frontier = nxt
+    return None
+
+
+def split_keeping_quantities(amount: Decimal, lines: list[PastLine]) -> list[svc.LineInput]:
+    """Share `amount` over the previous lines in their proportions, keeping each line's
+    quantity (3 x 3,500.00 stays "3 x ..."): only unit prices change, and the line totals
+    still add up exactly to `amount`."""
+    amount = _money(amount)
+    qty = [ln.quantity if ln.quantity and ln.quantity > 0 else Decimal(1) for ln in lines]
+    shares = split_pro_rata(amount, [ln.amount for ln in lines])
+    units = [_money(share / q) for share, q in zip(shares, qty, strict=True)]
+
+    def total() -> Decimal:
+        return sum((_money(q * u) for q, u in zip(qty, units, strict=True)), Decimal(0))
+
+    diff = int((amount - total()) * 100)
+    if diff and all(q == q.to_integral_value() for q in qty):
+        ks = _cent_steps(diff, [int(q) for q in qty])
+        if ks is not None:
+            units = [u + Decimal(k) * CENT for u, k in zip(units, ks, strict=True)]
+            diff = int((amount - total()) * 100)
+    if diff:  # can't be met with these quantities: the largest line becomes 1 x its share
+        j = max(range(len(lines)), key=lambda i: shares[i])
+        qty[j] = Decimal(1)
+        units[j] = amount - (total() - _money(units[j]))
+    return [svc.LineInput(ln.description, q, u) for ln, q, u in zip(lines, qty, units, strict=True)]
+
+
+def respread(lines: list[svc.LineInput], past: list[PastLine]) -> list[svc.LineInput] | None:
+    """When an edited draft repeats the previous invoice's lines with the total shared in the
+    same proportions (what Claude does for "split it like last time"), redo the split exactly:
+    the previous quantities are kept and the cents add up. Anything else (own amounts,
+    other wording) returns None and is left as written."""
+    if not past or len(lines) != len(past):
+        return None
+    norm = [" ".join(x.split()).casefold() for x in (li.description for li in lines)]
+    if norm != [" ".join(ln.description.split()).casefold() for ln in past]:
+        return None
+    totals = [_money(li.quantity * li.unit_price) for li in lines]
+    amount = sum(totals, Decimal(0))
+    if amount <= 0:
+        return None
+    shares = split_pro_rata(amount, [ln.amount for ln in past])
+    if any(
+        abs(t - sh) > max(Decimal("1.00"), sh / 100) for t, sh in zip(totals, shares, strict=True)
+    ):
+        return None
+    return split_keeping_quantities(amount, past)
+
+
 def lines_for(p: Pattern, amount: Decimal, mode: str) -> list[svc.LineInput]:
     """New lines for `amount` following the pattern.
 
@@ -206,11 +277,7 @@ def lines_for(p: Pattern, amount: Decimal, mode: str) -> list[svc.LineInput]:
     base_text = p.base_line.description if p.base_line else "Services"
     if mode == "split":
         parts = [ln for ln in p.lines if ln is not p.fee_line] or p.lines
-        shares = split_pro_rata(amount, [ln.amount for ln in parts])
-        return [
-            svc.LineInput(ln.description, Decimal(1), share)
-            for ln, share in zip(parts, shares, strict=True)
-        ]
+        return split_keeping_quantities(amount, parts)
     if mode in ("on_top", "included") and p.fee_percent and p.fee_line:
         rate = p.fee_percent / 100
         if mode == "on_top":
@@ -233,7 +300,8 @@ def offer_text(p: Pattern, client_name: str, amount: Decimal, currency: str) -> 
 
     rows = []
     for ln in p.lines[:5]:
-        rows.append(f"• {escape(ln.description.splitlines()[0][:60])} — {m(ln.amount)}")
+        times = f"{ln.quantity.normalize():f} × {m(ln.unit_price)} = " if ln.quantity != 1 else ""
+        rows.append(f"• {escape(ln.description.splitlines()[0][:60])} — {times}{m(ln.amount)}")
     parts = [
         f"💡 Your last invoice to <b>{escape(client_name)}</b> was <b>{escape(p.number)}</b>:",
         *rows,
@@ -256,7 +324,8 @@ def offer_text(p: Pattern, client_name: str, amount: Decimal, currency: str) -> 
         )
     elif len(p.lines) > 1:
         parts.append(
-            "\nUse the same lines for this one (the amount split in the same proportions) or "
+            "\nUse the same lines for this one (the amount split in the same proportions, "
+            "same quantities) or "
             "one line? Or press Edit on the draft and write the split you want."
         )
     else:

@@ -421,7 +421,8 @@ updated draft (keep everything not mentioned). If it includes last_invoice_to_th
 and the operator refers to it ("like last time", "split between the services", "same \
 wording"), reuse those line descriptions exactly; when a total is to be split over lines and \
 no amounts are given, share it in the proportions of that invoice's line amounts so the lines \
-add up exactly to the total."""
+add up exactly to the total. Keep each line's quantity from that invoice and change only the \
+unit price (quantity x unit price = the line's share)."""
 
 DOC_SYSTEM = """You read an attached business document for an internal invoicing tool. Copy \
 values exactly as printed; never guess; use "" for anything not present.

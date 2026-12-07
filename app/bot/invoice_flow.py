@@ -1022,6 +1022,7 @@ async def on_edit_text(
         from app.invoices import learning
 
         prev = await learning.previous_invoice(s, b.issuer.id, b.client.id, b.invoice.id)
+        pat = None
         if prev is not None:
             try:
                 pat = await learning.pattern_of(s, prev, parser)
@@ -1032,7 +1033,12 @@ async def on_edit_text(
                 current["last_invoice_to_this_client"] = {
                     "number": pat.number,
                     "lines": [
-                        {"description": ln.description, "amount": str(ln.amount)}
+                        {
+                            "description": ln.description,
+                            "quantity": str(ln.quantity),
+                            "unit_price": str(ln.unit_price),
+                            "amount": str(ln.amount),
+                        }
                         for ln in pat.lines
                     ],
                     "note": pat.notes,
@@ -1065,6 +1071,9 @@ async def on_edit_text(
             .where(Company.id == issuer.id)
         )
         client = await s.get(Counterparty, client.id)
+        new_lines = _line_inputs(draft)
+        if pat is not None:  # "split it like last time": keep its quantities, exact cents
+            new_lines = learning.respread(new_lines, pat.lines) or new_lines
         try:
             await svc.update_draft(
                 s,
@@ -1072,7 +1081,7 @@ async def on_edit_text(
                 b,
                 issuer=issuer,
                 client=client,
-                lines=_line_inputs(draft),
+                lines=new_lines,
                 currency=draft.currency,
                 vat_rate=draft.vat_rate,
                 include_vat=draft.amounts_include_vat,

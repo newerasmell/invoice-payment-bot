@@ -381,22 +381,64 @@ async def test_missing_client_details_come_from_the_last_invoice(
         assert (await s.get(Counterparty, cid)).country == "England & Wales"
 
 
-def test_split_pro_rata_keeps_the_wording_and_the_total() -> None:
-    lines = [
+def _invoice_16() -> list[learning.PastLine]:
+    return [
         learning.PastLine("Advertising Strategy", Decimal(1), Decimal("6000"), Decimal("6000")),
-        learning.PastLine("Graphic Design Package", Decimal(1), Decimal("10500"), Decimal("10500")),
-        learning.PastLine("Setup Fee", Decimal(1), Decimal("11000"), Decimal("11000")),
-        learning.PastLine("Marketing Services", Decimal(1), Decimal("24000"), Decimal("24000")),
+        learning.PastLine("Graphic Design Package", Decimal(3), Decimal("3500"), Decimal("10500")),
+        learning.PastLine("Setup Fee", Decimal(2), Decimal("5500"), Decimal("11000")),
+        learning.PastLine("Marketing Services", Decimal(5), Decimal("4800"), Decimal("24000")),
     ]
+
+
+def _total(lines: list[svc.LineInput]) -> Decimal:
+    return sum(
+        ((li.quantity * li.unit_price).quantize(Decimal("0.01")) for li in lines), Decimal(0)
+    )
+
+
+def test_split_keeps_the_wording_the_quantities_and_the_total() -> None:
+    lines = _invoice_16()
     assert learning.detect_fee(lines) is None
     p = learning.Pattern(1, "00000000016", lines, base_line=lines[-1])
     new = learning.lines_for(p, Decimal("71600"), "split")
     assert [ln.description for ln in new] == [ln.description for ln in lines]
-    assert sum(ln.unit_price for ln in new) == Decimal("71600.00")
-    assert new[0].unit_price == Decimal("8341.75")  # 6,000 / 51,500 of 71,600
+    assert [ln.quantity for ln in new] == [1, 3, 2, 5]
+    assert _total(new) == Decimal("71600.00")
+    # every unit price grows by the same factor (71,600 / 51,500), give or take a cent
+    for old, ln in zip(lines, new, strict=True):
+        assert abs(ln.unit_price - old.unit_price * Decimal(71600) / Decimal(51500)) <= Decimal(
+            "0.02"
+        )
     from app.bot import texts
 
     assert "Same 4 lines" in texts.btn_split(4)
+    assert "3 × 3,500.00 = 10,500.00" in learning.offer_text(p, "LOOPLYX LTD", Decimal(1), "EUR")
+
+
+def test_split_when_the_cents_cant_fit_the_quantities() -> None:
+    lines = [
+        learning.PastLine("A", Decimal(2), Decimal("50"), Decimal("100")),
+        learning.PastLine("B", Decimal(4), Decimal("25"), Decimal("100")),
+    ]
+    new = learning.split_keeping_quantities(Decimal("100.01"), lines)  # odd cents, even qty
+    assert _total(new) == Decimal("100.01")
+
+
+def test_edited_split_from_claude_is_redone_exactly() -> None:
+    past = _invoice_16()
+    # what Claude returned: right wording, quantities 1, shares rounded loosely
+    claude = [
+        svc.LineInput("Advertising Strategy", Decimal(1), Decimal("8341.75")),
+        svc.LineInput("Graphic Design Package", Decimal(1), Decimal("14598.06")),
+        svc.LineInput("Setup Fee", Decimal(1), Decimal("15293.20")),
+        svc.LineInput("Marketing Services", Decimal(1), Decimal("33366.99")),
+    ]
+    fixed = learning.respread(claude, past)
+    assert fixed is not None and [li.quantity for li in fixed] == [1, 3, 2, 5]
+    assert _total(fixed) == Decimal("71600.00")
+    # the operator's own amounts are left alone
+    own = [*claude[:3], svc.LineInput("Marketing Services", Decimal(1), Decimal("1000"))]
+    assert learning.respread(own, past) is None
 
 
 def test_sheet_layout_looks_like_nsol_original() -> None:
