@@ -1994,7 +1994,10 @@ async def invoice_pdf(invoice_id: int, session: DB) -> Response:
     return Response(
         pdf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{inv_svc.pdf_filename(b.invoice)}"'},
+        headers={
+            "Content-Disposition": f'inline; filename="{inv_svc.pdf_filename(b.invoice)}"',
+            "Cache-Control": "no-store",  # the look of an issued invoice can be updated
+        },
     )
 
 

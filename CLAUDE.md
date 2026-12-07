@@ -501,6 +501,12 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   label rows, zebra lines with empty rows, two-tone TOTAL, payment + date/place of issue, the
   footer note or "Thank you for your business!" in a band; `_base` block `footer_note`).
 
+- Updating the look of issued invoices (`invoices/restyle.py`, 2026-12-07): invoice page → Look →
+  "Update look", company page → Templates → "Update all issued invoices". Only `layout`,
+  `options` and `logo_path` in the snapshot change (parties, bank, lines, dates stay frozen); the
+  previous PDF moves to `previous/<number>-<stamp>.pdf`; audited `invoice.restyled`. Drafts and
+  imported invoices are refused. The admin PDF route sends `Cache-Control: no-store`.
+
 ## 10b22. Sending invoices by email (2026-12-04)
 - Each company sends from its own SMTP account: browser (`smtp.<CODE>.*` in app_settings,
   password encrypted; Admin → Settings → Email → `/admin/email/<company_id>`, owners), env

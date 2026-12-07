@@ -59,6 +59,22 @@
       {% else %}<div class="small muted">Not sent yet.</div>{% endif %}
     </div>
     {% endif %}
+    {% if not draft and templates %}
+    <div class="panel">
+      <h2>Look</h2>
+      {% if restyle_blocked %}<div class="small muted">{{ restyle_blocked }}</div>
+      {% else %}
+      <p class="small muted" style="margin-top:-6px">Re-render this invoice with a current template. Number, dates, parties and amounts stay as issued; the previous PDF is kept.</p>
+      <form method="post" action="/admin/invoices/{{ inv.id }}/restyle" class="filterbar" onsubmit="return confirm('Re-render {{ inv.number }} with this template?')">
+        {{ csrf_input(csrf) }}
+        <select name="template_id" style="width:auto">
+          {% for t in templates %}<option value="{{ t.id }}" {{ "selected" if b.issuer.default_template_id == t.id }}>{{ t.name }}{{ " (default)" if b.issuer.default_template_id == t.id }}</option>{% endfor %}
+        </select>
+        <button class="btn secondary small" type="submit">Update look</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if payments %}
     <div class="panel">
       <h2>Payments</h2>

@@ -25,6 +25,7 @@ from app.db.models import (
     Counterparty,
     InstructionStatus,
     InvoiceStatus,
+    InvoiceTemplate,
     PaymentInstruction,
     PaymentMatch,
     RecurringInvoice,
@@ -258,9 +259,21 @@ async def invoice_detail(request: Request, invoice_id: int, session: DB) -> Resp
             .order_by(InvoiceDelivery.id.desc())
         )
     ).all()
+    from app.invoices import restyle as rs
+
+    templates = (
+        await session.scalars(
+            select(InvoiceTemplate)
+            .where(InvoiceTemplate.company_id == b.issuer.id, InvoiceTemplate.archived.is_(False))
+            .order_by(InvoiceTemplate.id)
+        )
+    ).all()
     return render(
         request,
         "invoice_detail.html",
+        templates=templates,
+        restyle_blocked=rs.can_restyle(b.invoice),
+        current_layout=(b.invoice.snapshot or {}).get("layout"),
         deliveries=deliveries,
         channels=client_channels(b),
         email_ready=settings.smtp_for(env_code(b.issuer.code)) is not None,
@@ -396,6 +409,48 @@ async def invoice_send(request: Request, invoice_id: int, session: DB) -> Respon
         for r in results
     )
     return redirect(f"/admin/invoices/{invoice_id}", msg, request)
+
+
+@router.post("/invoices/{invoice_id:int}/restyle")
+async def invoice_restyle(request: Request, invoice_id: int, session: DB) -> Response:
+    """Re-render an issued invoice with one of its company's current templates."""
+    from app.invoices import restyle as rs
+
+    form = await posted(request)
+    b = await _bundle(session, invoice_id)
+    try:
+        raw = str(form.get("template_id") or "")
+        tpl = await rs.template_for(session, b.issuer, int(raw) if raw.isdigit() else None)
+        await rs.restyle(session, request.app.state.settings, b, tpl, actor())
+    except svc.InvoiceError as e:
+        return redirect(f"/admin/invoices/{invoice_id}", str(e), request)
+    await session.commit()
+    return redirect(
+        f"/admin/invoices/{invoice_id}",
+        f"{b.invoice.number} now uses the template {tpl.name}; the previous PDF is kept",
+        request,
+    )
+
+
+@router.post("/companies/{company_id:int}/restyle")
+async def company_restyle(request: Request, company_id: int, session: DB) -> Response:
+    """Re-render all issued (non-imported) invoices of a company with one template."""
+    from app.admin.routes import load_company
+    from app.invoices import restyle as rs
+
+    form = await posted(request)
+    company = await load_company(session, company_id)
+    try:
+        raw = str(form.get("template_id") or "")
+        tpl = await rs.template_for(session, company, int(raw) if raw.isdigit() else None)
+        n = await rs.restyle_company(session, request.app.state.settings, company, tpl, actor())
+    except svc.InvoiceError as e:
+        return redirect(f"/admin/companies/{company_id}#templates", str(e), request)
+    return redirect(
+        f"/admin/companies/{company_id}#templates",
+        f"{n} issued invoice(s) of {company.code} now use the template {tpl.name}",
+        request,
+    )
 
 
 # --- recurring invoices --------------------------------------------------------------------
