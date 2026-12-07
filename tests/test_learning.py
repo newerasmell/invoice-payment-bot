@@ -421,3 +421,46 @@ def test_sheet_layout_looks_like_nsol_original() -> None:
         assert text in html
     assert "Thank you for your business!" in html
     assert "BG41PATC40022397081420" in html
+
+
+def test_sheet_layout_stays_on_one_page_with_notes() -> None:
+    """Invoice 00000000017 split onto two pages: the no-VAT note, a two-line address and a
+    note repeating the band pushed the "Thank you" band over. Filler rows now give way."""
+    from app.invoices.options import TemplateOptions
+    from app.invoices.pdf import _fetcher, _weasyprint
+    from app.invoices.render import render_invoice_html
+    from app.invoices.view import BankDetails, InvoiceView, Line, Party
+
+    inv = InvoiceView(
+        number="00000000017",
+        issue_date=date(2026, 12, 7),
+        due_date=None,
+        supplier=Party(
+            name="NOVE SOLIDA LTD",
+            manager="Gyukay Shaban",
+            eik="11578879",
+            city="Harrow",
+            country="United Kingdom",
+            address="89b Palmerston Road, Harrow, England, HA3 7RH",
+        ),
+        customer=Party(
+            name="BRIGHTFOX TRADING LIMITED",
+            manager="Virzhiniya Dencheva Disheva",
+            eik="15510565",
+            city="London, England, EC2A 4NE",
+            address="86-90 Paul Street",
+        ),
+        lines=[Line("Marketing Services", Decimal(1), Decimal("31800"))],
+        currency="EUR",
+        vat_rate=Decimal(0),
+        bank=BankDetails(iban="BG41PATC40022397081420", bic="PATCGB2L", bank_name="Paynetics"),
+        notes="Thank you for your business!",
+        no_vat_note="Reason for the absence of VAT: The delivery is not a subject of VAT taxation",
+    )
+    options = TemplateOptions(
+        font="Arial", subtitle="Original", show_amount_in_words=False, show_due_date=False
+    )
+    html = render_invoice_html(inv, "sheet", options)
+    assert html.count("Thank you for your business!") == 1  # the note isn't printed twice
+    doc = _weasyprint().HTML(string=html, url_fetcher=_fetcher()).render()
+    assert len(doc.pages) == 1

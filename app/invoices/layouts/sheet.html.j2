@@ -37,7 +37,7 @@
   .foot { margin-top: 8mm; }
   .foot > tbody > tr > td { vertical-align: top; width: 47%; }
   .note { margin-top: 5mm; white-space: pre-line; }
-  .band { margin-top: 9mm; background: {{ dark | tint(0.08) }}; color: #fff; text-align: center; padding: 2mm; font-size: 10pt; }
+  .band { break-inside: avoid; margin-top: 9mm; background: {{ dark | tint(0.08) }}; color: #fff; text-align: center; padding: 2mm; font-size: 10pt; }
 {% endblock %}
 {% macro city(p) %}{{ p.city }}{% if p.country and "," not in (p.city or "") and p.country | lower not in (p.city or "") | lower %}{{ ", " if p.city }}{{ p.country }}{% endif %}{% endmacro %}
 {% block footer_note %}{% endblock %}{# shown in the "Thank you" band instead #}
@@ -83,6 +83,9 @@
   </td>
 </tr></table>
 
+{% set band_text = o.footer_note or "Thank you for your business!" %}
+{# A note that only repeats the band text is not printed twice. #}
+{% set show_notes = inv.notes and (inv.notes | trim | lower) != (band_text | trim | lower) %}
 {% set sym = {"EUR": "€", "USD": "$", "GBP": "£"}.get(inv.currency, "") %}
 {% macro m(v) %}{% if sym %}{{ "-" if v < 0 }}{{ sym }}{{ (v | abs) | money }}{% else %}{{ v | money }} {{ inv.currency }}{% endif %}{% endmacro %}
 <table class="lines">
@@ -97,7 +100,19 @@
       <td class="r">{{ m(l.amount) }}</td>
     </tr>
     {% endfor %}
-    {% for _ in range(10 - inv.lines | length) %}<tr><td></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+    {# Empty zebra rows fill the page like the original sheet, but only as many as fit: every
+       note, long address or multi-line description below takes their place, so the invoice
+       always stays on one page. #}
+    {% set used = namespace(n=0) %}
+    {% for l in inv.lines %}{% for part in l.description.split("\n") %}{% set used.n = used.n + 1 + (part | length) // 48 %}{% endfor %}{% endfor %}
+    {% for p in (inv.supplier, inv.customer) %}{% set used.n = used.n + ((p.address or "") | length) // 34 %}{% endfor %}
+    {% if inv.description %}{% set used.n = used.n + 2 + (inv.description | length) // 110 %}{% endif %}
+    {% if show_notes %}{% for part in inv.notes.split("\n") %}{% set used.n = used.n + 1 + (part | length) // 110 %}{% endfor %}{% set used.n = used.n + 1 %}{% endif %}
+    {% if inv.vat_rate == 0 and inv.no_vat_note %}{% set used.n = used.n + 1 + (inv.no_vat_note | length) // 110 %}{% endif %}
+    {% if o.header_note %}{% set used.n = used.n + 2 %}{% endif %}
+    {% if o.show_amount_in_words %}{% set used.n = used.n + 1 %}{% endif %}
+    {% if inv.is_credit %}{% set used.n = used.n + 1 %}{% endif %}
+    {% for _ in range([10 - used.n, 0] | max) %}<tr><td></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
   </tbody>
 </table>
 {% if o.show_vat_breakdown %}
@@ -131,6 +146,6 @@
   </td>
 </tr></table>
 {% if inv.description %}<p class="note"><b>Basis:</b> {{ inv.description }}</p>{% endif %}
-{% if inv.notes %}<p class="note">{{ inv.notes }}</p>{% endif %}
-<div class="band">{{ o.footer_note or "Thank you for your business!" }}</div>
+{% if show_notes %}<p class="note">{{ inv.notes }}</p>{% endif %}
+<div class="band">{{ band_text }}</div>
 {% endblock %}
