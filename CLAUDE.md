@@ -490,7 +490,8 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   last resort the country written in the address); also when the reply to the question has
   no details ("take it from the last invoices"). Never overwrites filled fields.
 - Splitting over the previous lines keeps their quantities (`learning.split_keeping_quantities`:
-  unit prices scaled, cents fixed with the fewest unit-price changes, else the largest line
+  unit prices scaled and rounded to whole units when ≥ 100, the difference spread with the
+  fewest unit-price changes, cents of the total on a qty-1 line, else the largest line
   becomes 1 × its share). An edited draft whose lines repeat the previous ones in the same
   proportions (Claude's "like last time") is redone exactly by `learning.respread`.
 

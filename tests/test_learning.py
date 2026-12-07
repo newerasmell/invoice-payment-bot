@@ -404,11 +404,16 @@ def test_split_keeps_the_wording_the_quantities_and_the_total() -> None:
     assert [ln.description for ln in new] == [ln.description for ln in lines]
     assert [ln.quantity for ln in new] == [1, 3, 2, 5]
     assert _total(new) == Decimal("71600.00")
-    # every unit price grows by the same factor (71,600 / 51,500), give or take a cent
+    # every unit price grows by the same factor (71,600 / 51,500), rounded to whole euros
+    assert [ln.unit_price for ln in new] == [8343, 4866, 7647, 6673]
     for old, ln in zip(lines, new, strict=True):
-        assert abs(ln.unit_price - old.unit_price * Decimal(71600) / Decimal(51500)) <= Decimal(
-            "0.02"
-        )
+        assert abs(ln.unit_price - old.unit_price * Decimal(71600) / Decimal(51500)) < 2
+    # cents of the total go on the line of quantity 1, the others stay whole
+    odd = learning.split_keeping_quantities(Decimal("71600.50"), lines)
+    assert _total(odd) == Decimal("71600.50") and odd[0].unit_price == Decimal("8343.50")
+    # small prices are not rounded to whole euros
+    small = learning.split_keeping_quantities(Decimal("999"), lines)
+    assert _total(small) == Decimal("999.00") and small[1].unit_price == Decimal("67.89")
     from app.bot import texts
 
     assert "Same 4 lines" in texts.btn_split(4)

@@ -223,26 +223,44 @@ def _cent_steps(diff: int, steps: list[int], limit: int = 2000) -> list[int] | N
 
 def split_keeping_quantities(amount: Decimal, lines: list[PastLine]) -> list[svc.LineInput]:
     """Share `amount` over the previous lines in their proportions, keeping each line's
-    quantity (3 x 3,500.00 stays "3 x ..."): only unit prices change, and the line totals
-    still add up exactly to `amount`."""
+    quantity (3 x 3,500.00 stays "3 x ..."): only unit prices change. Unit prices are rounded
+    to whole units of the currency when they are 100 or more (8,341.74 -> 8,342), and the
+    line totals still add up exactly to `amount`: the rounding difference is spread with the
+    fewest unit-price changes, cents of the total go to a line of quantity 1."""
     amount = _money(amount)
     qty = [ln.quantity if ln.quantity and ln.quantity > 0 else Decimal(1) for ln in lines]
     shares = split_pro_rata(amount, [ln.amount for ln in lines])
-    units = [_money(share / q) for share, q in zip(shares, qty, strict=True)]
+    ideal = [share / q for share, q in zip(shares, qty, strict=True)]
+    step = Decimal(1) if all(u >= 100 for u in ideal) else CENT
+    units = [(u / step).quantize(Decimal(1), rounding=ROUND_HALF_UP) * step for u in ideal]
+    whole = all(q == q.to_integral_value() for q in qty)
 
     def total() -> Decimal:
         return sum((_money(q * u) for q, u in zip(qty, units, strict=True)), Decimal(0))
 
-    diff = int((amount - total()) * 100)
-    if diff and all(q == q.to_integral_value() for q in qty):
-        ks = _cent_steps(diff, [int(q) for q in qty])
+    def fix(target: Decimal, size: Decimal) -> None:
+        nonlocal units
+        diff = (target - total()) / size
+        if not diff or not whole or diff != diff.to_integral_value():
+            return
+        ks = _cent_steps(int(diff), [int(q) for q in qty])
         if ks is not None:
-            units = [u + Decimal(k) * CENT for u, k in zip(units, ks, strict=True)]
-            diff = int((amount - total()) * 100)
-    if diff:  # can't be met with these quantities: the largest line becomes 1 x its share
+            units = [u + Decimal(k) * size for u, k in zip(units, ks, strict=True)]
+
+    cents = amount - (amount / step).to_integral_value(rounding="ROUND_FLOOR") * step
+    ones = [i for i, q in enumerate(qty) if q == 1]
+    if cents and ones:  # e.g. 71,600.50: whole prices, the .50 on a line of quantity 1
+        fix(amount - cents, step)
+        if total() == amount - cents:
+            j = max(ones, key=lambda i: shares[i])
+            units[j] += cents
+    fix(amount, step)
+    fix(amount, CENT)
+    if total() != amount:  # can't be met with these quantities: largest line = 1 x its share
         j = max(range(len(lines)), key=lambda i: shares[i])
         qty[j] = Decimal(1)
-        units[j] = amount - (total() - _money(units[j]))
+        units[j] = Decimal(0)
+        units[j] = amount - total()
     return [svc.LineInput(ln.description, q, u) for ln, q, u in zip(lines, qty, units, strict=True)]
 
 
