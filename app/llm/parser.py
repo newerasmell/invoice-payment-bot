@@ -417,7 +417,11 @@ as a string only if stated ("0", "9", "20"), else "". due_in_days: only if state
 - Every text field is a string: use "" (empty string) for anything unknown or not applicable, \
 never the word "null". client_id and due_in_days are digits as a string, or "".
 - When a current draft is provided, apply the requested change to it and return the full \
-updated draft (keep everything not mentioned)."""
+updated draft (keep everything not mentioned). If it includes last_invoice_to_this_client \
+and the operator refers to it ("like last time", "split between the services", "same \
+wording"), reuse those line descriptions exactly; when a total is to be split over lines and \
+no amounts are given, share it in the proportions of that invoice's line amounts so the lines \
+add up exactly to the total."""
 
 DOC_SYSTEM = """You read an attached business document for an internal invoicing tool. Copy \
 values exactly as printed; never guess; use "" for anything not present.

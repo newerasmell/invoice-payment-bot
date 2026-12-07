@@ -787,3 +787,10 @@ def btn_continue_numbering(example: str) -> str:
 def filled_from_history(labels: str, source: str | None) -> str:
     where = f"invoice {source}" if source and source != "the address" else (source or "history")
     return f"📋 Took {labels} from {where}."
+
+
+BTN_ONE_LINE = "One line, same terms and note"
+
+
+def btn_split(n: int) -> str:
+    return f"Same {n} lines, split pro rata"

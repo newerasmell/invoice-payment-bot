@@ -184,7 +184,17 @@ async def pattern_of(session: AsyncSession, inv: Invoice, parser=None) -> Patter
     return p
 
 
-MODES = ("on_top", "included", "terms")
+MODES = ("on_top", "included", "terms", "split")
+
+
+def split_pro_rata(amount: Decimal, weights: list[Decimal]) -> list[Decimal]:
+    """Share `amount` in the proportions of `weights`; the cents add up exactly."""
+    total = sum(weights, Decimal(0))
+    if total <= 0:
+        return [_money(amount)] + [Decimal("0.00")] * (len(weights) - 1)
+    parts = [_money(amount * w / total) for w in weights]
+    parts[-1] += _money(amount) - sum(parts, Decimal(0))
+    return parts
 
 
 def lines_for(p: Pattern, amount: Decimal, mode: str) -> list[svc.LineInput]:
@@ -194,6 +204,13 @@ def lines_for(p: Pattern, amount: Decimal, mode: str) -> list[svc.LineInput]:
     included: amount is the total, split into base and fee (120,000 = 117,647.06 + 2,352.94).
     terms: one line with the previous main line's wording, for the amount."""
     base_text = p.base_line.description if p.base_line else "Services"
+    if mode == "split":
+        parts = [ln for ln in p.lines if ln is not p.fee_line] or p.lines
+        shares = split_pro_rata(amount, [ln.amount for ln in parts])
+        return [
+            svc.LineInput(ln.description, Decimal(1), share)
+            for ln, share in zip(parts, shares, strict=True)
+        ]
     if mode in ("on_top", "included") and p.fee_percent and p.fee_line:
         rate = p.fee_percent / 100
         if mode == "on_top":
@@ -236,6 +253,11 @@ def offer_text(p: Pattern, client_name: str, amount: Decimal, currency: str) -> 
             f"\nShould this one have the same <b>{p.fee_percent}% fee</b>? "
             f"{m(amount)} + {m(fee)} = <b>{m(amount + fee)} {currency}</b>, "
             f"or {m(amount)} including the fee."
+        )
+    elif len(p.lines) > 1:
+        parts.append(
+            "\nUse the same lines for this one (the amount split in the same proportions) or "
+            "one line? Or press Edit on the draft and write the split you want."
         )
     else:
         parts.append("\nUse the same wording, terms and note for this one?")

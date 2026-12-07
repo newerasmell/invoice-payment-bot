@@ -697,9 +697,14 @@ async def offer_previous(
                 fee = learning._money(amount * p.fee_percent / 100)
                 rows.append(btn(texts.btn_fee_on_top(p.fee_percent, amount + fee), "on_top"))
                 rows.append(btn(texts.btn_fee_included(p.fee_percent, amount), "included"))
-            rows.append(
-                btn(texts.BTN_SAME_NO_FEE if p.fee_percent else texts.BTN_SAME_TERMS, "terms")
-            )
+            parts = [ln for ln in p.lines if ln is not p.fee_line]
+            if len(parts) > 1:
+                rows.append(btn(texts.btn_split(len(parts)), "split"))
+            if p.fee_percent:
+                same = texts.BTN_SAME_NO_FEE
+            else:
+                same = texts.BTN_ONE_LINE if len(parts) > 1 else texts.BTN_SAME_TERMS
+            rows.append(btn(same, "terms"))
             rows.append([(texts.BTN_KEEP, Learn(inv=inv_id, mode="keep").pack())])
     except Exception:  # noqa: BLE001 - a suggestion must never break drafting
         log.warning("could not learn from the previous invoice", exc_info=True)
@@ -1013,6 +1018,25 @@ async def on_edit_text(
             await on_text(message, state, db, parser, settings, allowed_user)
             return
         current = svc.draft_as_dict(b)
+        # The operator may refer to the last invoice to this client ("split it like last time").
+        from app.invoices import learning
+
+        prev = await learning.previous_invoice(s, b.issuer.id, b.client.id, b.invoice.id)
+        if prev is not None:
+            try:
+                pat = await learning.pattern_of(s, prev, parser)
+                await s.commit()
+            except Exception:  # noqa: BLE001 - context only
+                pat = None
+            if pat is not None and pat.lines:
+                current["last_invoice_to_this_client"] = {
+                    "number": pat.number,
+                    "lines": [
+                        {"description": ln.description, "amount": str(ln.amount)}
+                        for ln in pat.lines
+                    ],
+                    "note": pat.notes,
+                }
     files = await _attachments(message)
     if isinstance(files, str):
         await message.answer(files)

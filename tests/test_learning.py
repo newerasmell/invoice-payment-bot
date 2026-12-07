@@ -379,3 +379,21 @@ async def test_missing_client_details_come_from_the_last_invoice(
     assert [c for c in calls if isinstance(c, SendDocument)]  # straight to the draft
     async with db.session() as s:
         assert (await s.get(Counterparty, cid)).country == "England & Wales"
+
+
+def test_split_pro_rata_keeps_the_wording_and_the_total() -> None:
+    lines = [
+        learning.PastLine("Advertising Strategy", Decimal(1), Decimal("6000"), Decimal("6000")),
+        learning.PastLine("Graphic Design Package", Decimal(1), Decimal("10500"), Decimal("10500")),
+        learning.PastLine("Setup Fee", Decimal(1), Decimal("11000"), Decimal("11000")),
+        learning.PastLine("Marketing Services", Decimal(1), Decimal("24000"), Decimal("24000")),
+    ]
+    assert learning.detect_fee(lines) is None
+    p = learning.Pattern(1, "00000000016", lines, base_line=lines[-1])
+    new = learning.lines_for(p, Decimal("71600"), "split")
+    assert [ln.description for ln in new] == [ln.description for ln in lines]
+    assert sum(ln.unit_price for ln in new) == Decimal("71600.00")
+    assert new[0].unit_price == Decimal("8341.75")  # 6,000 / 51,500 of 71,600
+    from app.bot import texts
+
+    assert "Same 4 lines" in texts.btn_split(4)
