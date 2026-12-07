@@ -397,3 +397,27 @@ def test_split_pro_rata_keeps_the_wording_and_the_total() -> None:
     from app.bot import texts
 
     assert "Same 4 lines" in texts.btn_split(4)
+
+
+def test_sheet_layout_looks_like_nsol_original() -> None:
+    from app.invoices.options import LAYOUTS, TemplateOptions
+    from app.invoices.render import render_invoice_html
+    from app.invoices.view import BankDetails, InvoiceView, Line, Party
+
+    assert "sheet" in LAYOUTS
+    inv = InvoiceView(
+        number="00000000014",
+        issue_date=date(2026, 10, 16),
+        due_date=None,
+        supplier=Party(name="NOVE SOLIDA LTD", eik="11578879", city="Harrow"),
+        customer=Party(name="LOOPLYX LTD", eik="16591090"),
+        lines=[Line("Marketing Services", Decimal(1), Decimal("11000"))],
+        currency="EUR",
+        vat_rate=Decimal(0),
+        bank=BankDetails(iban="BG41PATC40022397081420", bic="PATCGB2L", bank_name="Paynetics"),
+    )
+    html = render_invoice_html(inv, "sheet", TemplateOptions(font="Arial", subtitle="Original"))
+    for text in ("Bill from", "Bill to", "Business ID:", "Original", "TOTAL", "€11,000.00"):
+        assert text in html
+    assert "Thank you for your business!" in html
+    assert "BG41PATC40022397081420" in html

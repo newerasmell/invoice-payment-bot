@@ -10,6 +10,7 @@ LAYOUTS: dict[str, str] = {
     "modern": "Modern - accent sidebar, large total",
     "minimal": "Minimal - monochrome, lots of white space",
     "trade": "Trade - totals inside the table, terms next to Bill to, note as footer",
+    "sheet": "Sheet - blue INVOICE box, Bill from / Bill to rows, zebra lines, two-tone TOTAL",
 }
 
 FONTS: dict[str, str] = {

@@ -1,0 +1,136 @@
+{# "Sheet": the look of NSOL's own (spreadsheet) invoices - logo left, INVOICE in a blue box
+   with the number and date under it, Bill from / Bill to as label-value rows, zebra lines with
+   empty rows, Tax/Subtotal and a two-tone TOTAL, bank details and a "Thank you" band. #}
+{% extends "_base.html.j2" %}
+{% from "_macros.html.j2" import brand with context %}
+{% set dark = o.accent_color %}
+{% block style %}
+  body { font-size: 8.6pt; color: #111; }
+  .head td { vertical-align: top; }
+  .titlebox { background: {{ dark | tint(0.08) }}; color: #fff; text-align: right; padding: 3mm 0 2mm 4mm; }
+  .titlebox .t { font-size: 24pt; font-weight: 700; line-height: 1.05; }
+  .titlebox .s { font-size: 10pt; margin-top: 1mm; padding-right: 0; }
+  .numbox { background: {{ dark }}; color: #fff; margin-top: 5mm; padding: 1.5mm 2mm; }
+  .numbox th { text-align: left; font-weight: 400; width: 32mm; padding: .7mm 0 .7mm 2mm; }
+  .numbox td { font-weight: 700; padding: .7mm 2mm .7mm 0; }
+  .parties { margin-top: 7mm; }
+  .parties > tbody > tr > td { vertical-align: top; width: 47%; }
+  .parties > tbody > tr > td.gap, .foot > tbody > tr > td.gap { width: 6%; }
+  .h { font-size: 12pt; font-weight: 700; color: {{ dark }}; border-bottom: 1.2pt solid #333; padding-bottom: .5mm; margin-bottom: 2mm; text-transform: uppercase; }
+  .kv th { text-align: left; font-weight: 400; width: 30mm; padding: 1.1mm 0; vertical-align: top; color: #111; }
+  .kv td { padding: 1.1mm 0; }
+
+  .lines { margin-top: 7mm; }
+  .lines thead th { background: {{ dark | tint(0.08) }}; color: #fff; font-weight: 700; padding: 1.8mm 2mm; text-align: center; }
+  .lines td { padding: 1.4mm 2mm; height: 6mm; }
+  .lines tbody tr:nth-child(odd) td { background: #f0f0f0; }
+  .lines tbody tr:nth-child(even) td { background: #e3e3e3; }
+  .lines .in { color: #1a1aff; }
+  .lines td.c { text-align: center; }
+  .lines td.desc { white-space: pre-line; }
+  .sums { width: 60mm; margin-left: auto; margin-top: 1mm; }
+  .sums th { text-align: right; font-weight: 400; padding: 1mm 2mm; }
+  .sums td { text-align: right; padding: 1mm 2mm; background: #f0f0f0; width: 29mm; }
+  .total { width: 58mm; margin: 5mm 0 0 auto; }
+  .total th { background: {{ dark | tint(0.08) }}; color: #fff; font-size: 11pt; padding: 2.4mm 3mm; text-align: center; }
+  .total td { background: #6ec1e4; color: #fff; font-size: 11pt; font-weight: 700; padding: 2.4mm 3mm; text-align: right; }
+  .foot { margin-top: 8mm; }
+  .foot > tbody > tr > td { vertical-align: top; width: 47%; }
+  .note { margin-top: 5mm; white-space: pre-line; }
+  .band { margin-top: 9mm; background: {{ dark | tint(0.08) }}; color: #fff; text-align: center; padding: 2mm; font-size: 10pt; }
+{% endblock %}
+{% macro city(p) %}{{ p.city }}{% if p.country and "," not in (p.city or "") and p.country | lower not in (p.city or "") | lower %}{{ ", " if p.city }}{{ p.country }}{% endif %}{% endmacro %}
+{% block footer_note %}{% endblock %}{# shown in the "Thank you" band instead #}
+{% block body %}
+<table class="head"><tr>
+  <td style="width:52%;padding-top:4mm">{{ brand() }}</td>
+  <td>
+    <div class="titlebox"><div class="t" style="padding-right:1mm">{{ "CREDIT NOTE" if inv.is_credit else o.title }}</div>{% if o.subtitle %}<div class="s" style="padding-right:1mm">{{ o.subtitle }}</div>{% endif %}</div>
+    <table class="numbox">
+      <tr><th>{{ inv.doc_label }} #:</th><td>{{ inv.number }}</td></tr>
+      <tr><th>{{ inv.doc_label }} Date:</th><td>{{ inv.issue_date | date }}</td></tr>
+      {% if inv.is_credit %}<tr><th>To invoice:</th><td>{{ inv.credit_for }}</td></tr>{% endif %}
+    </table>
+  </td>
+</tr></table>
+{% if o.header_note %}<p style="margin:5mm 0 0">{{ o.header_note }}</p>{% endif %}
+
+<table class="parties"><tr>
+  <td>
+    <div class="h">Bill from</div>
+    <table class="kv">
+      <tr><th>Contact Person:</th><td>{{ inv.supplier.manager }}</td></tr>
+      <tr><th>Company Name:</th><td class="strong">{{ inv.supplier.name }}</td></tr>
+      <tr><th>Company No:</th><td>{{ inv.supplier.eik }}</td></tr>
+      {% if inv.supplier.vat_id %}<tr><th>VAT No:</th><td>{{ inv.supplier.vat_id }}</td></tr>{% endif %}
+      <tr><th>City:</th><td>{{ city(inv.supplier) }}</td></tr>
+      <tr><th>Address:</th><td>{{ inv.supplier.address }}</td></tr>
+      <tr><th>Phone:</th><td>{{ inv.supplier.phone }}</td></tr>
+    </table>
+  </td>
+  <td class="gap"></td>
+  <td>
+    <div class="h">Bill to</div>
+    <table class="kv">
+      <tr><th>Contact Person:</th><td>{{ inv.customer.manager }}</td></tr>
+      <tr><th>Company Name:</th><td class="strong">{{ inv.customer.name }}</td></tr>
+      <tr><th>Business ID:</th><td>{{ inv.customer.eik }}</td></tr>
+      {% if inv.customer.vat_id %}<tr><th>VAT No:</th><td>{{ inv.customer.vat_id }}</td></tr>{% endif %}
+      <tr><th>City:</th><td>{{ city(inv.customer) }}</td></tr>
+      <tr><th>Address:</th><td>{{ inv.customer.address }}</td></tr>
+      <tr><th>Phone:</th><td>{{ inv.customer.phone }}</td></tr>
+    </table>
+  </td>
+</tr></table>
+
+{% set sym = {"EUR": "€", "USD": "$", "GBP": "£"}.get(inv.currency, "") %}
+{% macro m(v) %}{% if sym %}{{ "-" if v < 0 }}{{ sym }}{{ (v | abs) | money }}{% else %}{{ v | money }} {{ inv.currency }}{% endif %}{% endmacro %}
+<table class="lines">
+  <thead><tr><th style="width:12%">No</th><th>Description</th><th style="width:15%">Quantity</th><th style="width:18%">Unit Price</th><th style="width:16%">Line Total</th></tr></thead>
+  <tbody>
+    {% for l in inv.lines %}
+    <tr>
+      <td class="c">{{ loop.index }}</td>
+      <td class="desc in">{{ l.description }}</td>
+      <td class="c in">{{ l.quantity | qty }}{% if l.unit %} {{ l.unit }}{% endif %}</td>
+      <td class="r in">{{ m(l.unit_price) }}</td>
+      <td class="r">{{ m(l.amount) }}</td>
+    </tr>
+    {% endfor %}
+    {% for _ in range(10 - inv.lines | length) %}<tr><td></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+  </tbody>
+</table>
+{% if o.show_vat_breakdown %}
+<table class="sums">
+  <tr><th>Tax ({{ inv.vat_rate | qty }}%)</th><td>{{ m(inv.vat) }}</td></tr>
+  <tr><th>Subtotal:</th><td>{{ m(inv.net) }}</td></tr>
+</table>
+{% endif %}
+<table class="total"><tr><th>{{ "CREDITED" if inv.is_credit else "TOTAL" }}</th><td>{{ m(inv.gross) }}</td></tr></table>
+{% if o.show_amount_in_words %}<p style="margin:3mm 0 0;text-align:right"><b>In words:</b> {{ inv.gross | words(inv.currency) }}</p>{% endif %}
+{% if inv.vat_rate == 0 and inv.no_vat_note %}<p style="margin:3mm 0 0">{{ inv.no_vat_note }}</p>{% endif %}
+
+<table class="foot"><tr>
+  <td>
+    {% if o.show_bank_details and inv.bank and not inv.is_credit %}
+    <table class="kv">
+      <tr><th>Payment:</th><td>Bank Transfer</td></tr>
+      {% if inv.bank.bank_name %}<tr><th>Bank:</th><td>{{ inv.bank.bank_name }}</td></tr>{% endif %}
+      <tr><th>IBAN:</th><td>{{ inv.bank.iban }}</td></tr>
+      {% if inv.bank.bic %}<tr><th>BIC:</th><td>{{ inv.bank.bic }}</td></tr>{% endif %}
+    </table>
+    {% endif %}
+  </td>
+  <td class="gap"></td>
+  <td>
+    <table class="kv">
+      <tr><th>Date of issue:</th><td class="strong">{{ inv.issue_date | date }}</td></tr>
+      {% if o.show_due_date and inv.due_date and not inv.is_credit %}<tr><th>Due date:</th><td class="strong">{{ inv.due_date | date }}</td></tr>{% endif %}
+      {% if inv.supplier.city %}<tr><th>Place of issue:</th><td class="strong">{{ inv.supplier.city.split(",")[0] }}</td></tr>{% endif %}
+    </table>
+  </td>
+</tr></table>
+{% if inv.description %}<p class="note"><b>Basis:</b> {{ inv.description }}</p>{% endif %}
+{% if inv.notes %}<p class="note">{{ inv.notes }}</p>{% endif %}
+<div class="band">{{ o.footer_note or "Thank you for your business!" }}</div>
+{% endblock %}

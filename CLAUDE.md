@@ -496,6 +496,11 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   "number / client", the note as an italic footer). The fee box comes from the `fee_info`
   filter (`learning.detect_fee`). Font option "Arial" uses Arimo (Google Fonts, metric-equal).
 
+- Invoice layout **sheet** (`invoices/layouts/sheet.html.j2`, 2026-12-07): the look of NSOL's
+  original invoices (blue INVOICE box with the subtitle, number/date box, Bill from / Bill to
+  label rows, zebra lines with empty rows, two-tone TOTAL, payment + date/place of issue, the
+  footer note or "Thank you for your business!" in a band; `_base` block `footer_note`).
+
 ## 10b22. Sending invoices by email (2026-12-04)
 - Each company sends from its own SMTP account: browser (`smtp.<CODE>.*` in app_settings,
   password encrypted; Admin → Settings → Email → `/admin/email/<company_id>`, owners), env

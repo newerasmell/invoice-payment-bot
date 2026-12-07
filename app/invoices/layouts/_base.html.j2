@@ -67,7 +67,7 @@
 <div class="page">
   {% if inv.is_draft %}<div class="draft">DRAFT</div>{% endif %}
   {% block body %}{% endblock %}
-  {% if o.footer_note %}<div class="footer-note">{{ o.footer_note }}</div>{% endif %}
+  {% block footer_note %}{% if o.footer_note %}<div class="footer-note">{{ o.footer_note }}</div>{% endif %}{% endblock %}
 </div>
 </body>
 </html>
