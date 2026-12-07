@@ -484,6 +484,11 @@ Write pytest tests for: amount math (1.5% rounding), matching logic (HIGH/MEDIUM
   `payment_terms_days`; cached in `snapshot["original"]`). A % fee line is detected
   (`detect_fee`); the bot offers + fee on top / fee included / same wording / keep (`Learn`
   callback) and applies wording, VAT, terms and note with `update_draft`.
+- Missing client details (except the legal name) are filled from the client's latest invoices
+  before the bot asks (`learning.fill_client_from_history`: own invoices' snapshot customer,
+  imported ones' PDF recipient read once and cached as `snapshot["original"]["recipient"]`,
+  last resort the country written in the address); also when the reply to the question has
+  no details ("take it from the last invoices"). Never overwrites filled fields.
 
 - Invoice layout **trade** (`invoices/layouts/trade.html.j2`, 2026-12-04): the look of TPL's own
   invoices (name + INVOICE, bill-to with "<fee> %" and payment terms on the right, bordered

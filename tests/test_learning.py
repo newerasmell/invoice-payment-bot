@@ -336,3 +336,46 @@ async def test_continue_numbering_button_on_the_draft(
     calls = await harness.click(Inv(action="ap", id=inv_id).pack())
     [final] = [c for c in calls if isinstance(c, SendDocument)]
     assert final.document.filename == f"invoice-INV-{YEAR}-007.pdf"
+
+
+def test_country_from_address() -> None:
+    assert learning.country_from_address("London, England, EC2A 4NE") == "United Kingdom"
+    assert learning.country_from_address("Sofia", "Bulgaria") == "Bulgaria"
+    assert learning.country_from_address("Berlin") is None
+
+
+async def test_missing_client_details_come_from_the_last_invoice(
+    harness: BotHarness, db, settings, tmp_path
+) -> None:  # noqa: ANN001
+    imported = await _import(db, settings, tmp_path, "00000000015", f"{YEAR}-11-12")
+    async with db.session() as s:
+        client = await s.get(Counterparty, imported.invoice.counterparty_id)
+        client.country = None  # the import did not catch it
+        client.city = "London, EC2A 4NE"
+        await s.commit()
+        cid = client.id
+    harness.parser.doc_queue.append(
+        DocumentRead.model_validate(
+            {
+                "doc_type": "invoice",
+                "recipient": {**CLIENT.model_dump(), "country": "England & Wales"},
+            }
+        )
+    )
+    harness.parser.queue.append(
+        InvoiceDraft.model_validate(
+            {
+                "intent": "invoice",
+                "issuer_code": "X",
+                "client_id": cid,
+                "lines": [{"description": "Work", "quantity": "1", "unit_price": "31800"}],
+            }
+        )
+    )
+    calls = await harness.send_raw("issue invoice from X to Northwind for 31 800")
+    texts = [c.text for c in calls if isinstance(c, SendMessage)]
+    assert any("Took country from invoice 00000000015" in t for t in texts), texts
+    assert not any("I still need" in t for t in texts)
+    assert [c for c in calls if isinstance(c, SendDocument)]  # straight to the draft
+    async with db.session() as s:
+        assert (await s.get(Counterparty, cid)).country == "England & Wales"

@@ -148,6 +148,7 @@ async def _read_original(parser, inv: Invoice) -> dict[str, Any] | None:  # noqa
     if terms is None and doc.issue_date and doc.due_date:
         terms = (doc.due_date - doc.issue_date).days
     return {
+        "recipient": doc.recipient.filled() if doc.recipient else {},
         "lines": lines,
         "notes": doc.notes,
         "terms_days": terms,
@@ -239,3 +240,84 @@ def offer_text(p: Pattern, client_name: str, amount: Decimal, currency: str) -> 
     else:
         parts.append("\nUse the same wording, terms and note for this one?")
     return "\n".join(parts)
+
+
+# --- client details from history ----------------------------------------------------------
+
+_COUNTRY_HINTS = (
+    ("england", "United Kingdom"),
+    ("scotland", "United Kingdom"),
+    ("wales", "United Kingdom"),
+    ("northern ireland", "United Kingdom"),
+    ("united kingdom", "United Kingdom"),
+    ("bulgaria", "Bulgaria"),
+    ("българия", "Bulgaria"),
+)
+
+
+def country_from_address(*parts: str | None) -> str | None:
+    """A country that is written in the address itself ("London, England, EC2A 4NE")."""
+    text = " ".join(p for p in parts if p).lower()
+    for word, country in _COUNTRY_HINTS:
+        if re.search(rf"\b{re.escape(word)}\b", text):
+            return country
+    return None
+
+
+async def fill_client_from_history(
+    session: AsyncSession,
+    client,
+    parser=None,  # noqa: ANN001
+) -> tuple[list[str], str | None]:
+    """Fill the client's empty fields from its latest invoices: the details printed on our own
+    invoices (snapshot) or on imported ones (read once from the PDF, cached). As a last resort
+    the country written in the address. Returns (changed attributes, where from). Never
+    overwrites a filled field. The caller commits."""
+    from app.invoices import completeness as comp
+    from app.llm.parser import PartyDetails
+
+    invoices = (
+        await session.scalars(
+            select(Invoice)
+            .where(
+                Invoice.counterparty_id == client.id,
+                Invoice.number.is_not(None),
+                Invoice.status != InvoiceStatus.DRAFT,
+            )
+            .order_by(Invoice.issue_date.desc().nulls_last(), Invoice.id.desc())
+            .limit(5)
+        )
+    ).all()
+    for inv in invoices:
+        snap = inv.snapshot or {}
+        found: dict[str, str] = {}
+        if inv.source == InvoiceSource.IMPORT:
+            original = snap.get("original")
+            if original is None or "recipient" not in original:
+                read = await _read_original(parser, inv)
+                if read is not None:
+                    original = {**(original or {}), **read}
+                    inv.snapshot = {**snap, "original": original}
+            found = dict((original or {}).get("recipient") or {})
+        else:
+            cust = snap.get("customer") or {}
+            found = {
+                "name": cust.get("name"),
+                "company_number": cust.get("eik"),
+                "vat_id": cust.get("vat_id"),
+                "address": cust.get("address"),
+                "city": cust.get("city"),
+                "country": cust.get("country"),
+            }
+        found.pop("name", None)  # the legal name on the profile is never replaced from here
+        changed = comp.apply_details(
+            client, PartyDetails.model_validate({k: v for k, v in found.items() if v})
+        )
+        if changed:
+            return changed, inv.number
+    if not (client.country or "").strip():
+        guess = country_from_address(client.city, client.address)
+        if guess:
+            client.country = guess
+            return ["country"], "the address"
+    return [], None

@@ -460,6 +460,26 @@ async def _advance(
             await message.answer(texts.issuer_incomplete(issuer.code, issuer_gaps, link))
             return
         client_gaps = comp.missing_client(client, bool(data.get("confirm_name")))
+        if client_gaps and [g for g in client_gaps if g != "name"]:
+            # Invoiced before? Take what is missing from those invoices first.
+            from app.invoices import learning
+
+            try:
+                filled, source = await learning.fill_client_from_history(s, client, parser)
+            except Exception:  # noqa: BLE001 - never block drafting on this
+                log.warning("could not fill the client from history", exc_info=True)
+                filled, source = [], None
+            if filled:
+                audit(
+                    s,
+                    actor_tg(user.telegram_id),
+                    "client.updated",
+                    f"client:{client.id}",
+                    {"fields": filled, "via": f"history:{source}"},
+                )
+                await s.commit()
+                await message.answer(texts.filled_from_history(comp.labels(filled), source))
+                client_gaps = comp.missing_client(client, bool(data.get("confirm_name")))
         if client_gaps:
             await state.set_state(Flow.collecting)
             await state.update_data(asking=client_gaps)
@@ -595,6 +615,16 @@ async def on_collect(
             changed = asking[:1]
         else:
             changed = []
+        if not changed:  # e.g. "take it from the last invoices"
+            from app.invoices import learning
+
+            try:
+                changed, source = await learning.fill_client_from_history(s, client, parser)
+            except Exception:  # noqa: BLE001
+                log.warning("could not fill the client from history", exc_info=True)
+                changed, source = [], None
+            if changed:
+                await message.answer(texts.filled_from_history(comp.labels(changed), source))
         if changed:
             audit(
                 s,

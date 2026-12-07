@@ -782,3 +782,8 @@ def numbering_warning(code: str, latest: str, would_be: str, should_be: str) -> 
 
 def btn_continue_numbering(example: str) -> str:
     return f"🔢 Continue {example}"
+
+
+def filled_from_history(labels: str, source: str | None) -> str:
+    where = f"invoice {source}" if source and source != "the address" else (source or "history")
+    return f"📋 Took {labels} from {where}."
